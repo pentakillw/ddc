@@ -14,6 +14,10 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { DdcLocationMap } from '@/components/maps/DdcLocationMap';
+import { SmartLocationButton } from '@/components/maps/SmartLocationButton';
+import { EvidenceCaptureField } from '@/components/evidence/EvidenceCaptureField';
+import { hasValidCoordinates, type CapturedLocation } from '@/lib/geo';
 import {
   CRITERIA_SOURCE_LABEL,
   LEGAL_DISCLAIMER_TEXT,
@@ -32,6 +36,7 @@ import {
 } from '@/lib/qc-engine';
 import type {
   ConcreteSpecimenRecord,
+  ProjectFrontRecord,
   ProjectRecord,
   SampleRecord,
   SoilTestRecord,
@@ -42,6 +47,7 @@ interface TestsClientProps {
   initialSoil: SoilTestRecord[];
   samples: SampleRecord[];
   projects?: ProjectRecord[];
+  fronts?: ProjectFrontRecord[];
   projectStandards?: ProjectStandardRecord[];
 }
 
@@ -50,6 +56,7 @@ export function TestsClient({
   initialSoil,
   samples,
   projects = [],
+  fronts = [],
   projectStandards = [],
 }: TestsClientProps) {
   const router = useRouter();
@@ -97,6 +104,15 @@ export function TestsClient({
   const [minCompaction, setMinCompaction] = useState('95');
   const [optimalMoisture, setOptimalMoisture] = useState('');
   const [fieldMoisture, setFieldMoisture] = useState('');
+  const [testGeo, setTestGeo] = useState<CapturedLocation>({
+    lat: null,
+    lng: null,
+    accuracy_m: null,
+    location_source: 'project_default',
+  });
+  const [selectedTestId, setSelectedTestId] = useState<string | null>(
+    initialConcrete[0]?.id ?? initialSoil[0]?.id ?? null
+  );
 
   // Resolve active project & inherited standard for the selected sample
   const activeSample = useMemo(() => {
@@ -110,6 +126,58 @@ export function TestsClient({
     }
     return projects[0] ?? null;
   }, [activeSample, projects]);
+
+  const activeFront = useMemo(() => {
+    if (activeSample?.front_id) {
+      return fronts.find((f) => f.id === activeSample.front_id) ?? null;
+    }
+    return null;
+  }, [activeSample, fronts]);
+
+  const activeGeoRef = useMemo(() => {
+    if (activeFront && hasValidCoordinates(activeFront.lat, activeFront.lng)) {
+      return {
+        lat: activeFront.lat as number,
+        lng: activeFront.lng as number,
+        radius: activeFront.geofence_radius_m ?? activeProject?.geofence_radius_m ?? null,
+        label: `Frente ${activeFront.code}: ${activeFront.name}`,
+      };
+    }
+    if (activeProject && hasValidCoordinates(activeProject.lat, activeProject.lng)) {
+      return {
+        lat: activeProject.lat as number,
+        lng: activeProject.lng as number,
+        radius: activeProject.geofence_radius_m ?? null,
+        label: `Obra ${activeProject.code}: ${activeProject.name}`,
+      };
+    }
+    return { lat: null, lng: null, radius: null, label: null };
+  }, [activeFront, activeProject]);
+
+  // Inherit coordinates from active sample -> front -> project when not manually overridden
+  useEffect(() => {
+    if (testGeo.location_source === 'project_default') {
+      const sampleLat = activeSample?.lat ?? activeSample?.gps_lat ?? null;
+      const sampleLng = activeSample?.lng ?? activeSample?.gps_lng ?? null;
+      const nextLat = hasValidCoordinates(sampleLat, sampleLng) ? sampleLat : activeGeoRef.lat;
+      const nextLng = hasValidCoordinates(sampleLat, sampleLng) ? sampleLng : activeGeoRef.lng;
+      setTestGeo({
+        lat: nextLat,
+        lng: nextLng,
+        accuracy_m: null,
+        location_source: 'project_default',
+      });
+    }
+  }, [
+    activeSample?.id,
+    activeSample?.lat,
+    activeSample?.lng,
+    activeSample?.gps_lat,
+    activeSample?.gps_lng,
+    activeGeoRef.lat,
+    activeGeoRef.lng,
+    testGeo.location_source,
+  ]);
 
   const activeProjectStandard = useMemo(() => {
     if (!activeProject) return null;
@@ -239,6 +307,11 @@ export function TestsClient({
           target_fc_unit: targetFcUnit,
           load_kn: Number(loadKn),
           load_unit: loadUnit,
+          lat: testGeo.lat,
+          lng: testGeo.lng,
+          accuracy_m: testGeo.accuracy_m,
+          location_source: testGeo.lat !== null ? testGeo.location_source : null,
+          geofence_radius_m: activeGeoRef.radius,
         }),
       });
       const json = await res.json();
@@ -246,6 +319,7 @@ export function TestsClient({
         setFeedback({ type: 'error', message: json.error || 'Error al guardar ensayo de concreto.' });
       } else {
         setConcreteRows((prev) => [json.data, ...prev.filter((r) => r.id !== json.data.id)]);
+        setSelectedTestId(json.data.id);
         setFeedback({
           type: 'success',
           message: json.requires_human_review
@@ -281,6 +355,11 @@ export function TestsClient({
           min_compaction_pct: Number(minCompaction),
           optimal_moisture_pct: optimalMoisture ? Number(optimalMoisture) : null,
           field_moisture_pct: fieldMoisture ? Number(fieldMoisture) : null,
+          lat: testGeo.lat,
+          lng: testGeo.lng,
+          accuracy_m: testGeo.accuracy_m,
+          location_source: testGeo.lat !== null ? testGeo.location_source : null,
+          geofence_radius_m: activeGeoRef.radius,
         }),
       });
       const json = await res.json();
@@ -288,6 +367,7 @@ export function TestsClient({
         setFeedback({ type: 'error', message: json.error || 'Error al guardar cala de terracerías.' });
       } else {
         setSoilRows((prev) => [json.data, ...prev]);
+        setSelectedTestId(json.data.id);
         setFeedback({
           type: 'success',
           message: json.requires_human_review
@@ -424,6 +504,51 @@ export function TestsClient({
           {feedback.message}
         </div>
       )}
+
+      {/* Active Front Map & Smart GPS Capture for Tests */}
+      <section
+        aria-label="Mapa del frente activo y ubicación del ensayo"
+        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm grid grid-cols-1 gap-4 lg:grid-cols-12"
+      >
+        <div className="lg:col-span-5 space-y-2.5">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Ubicación del Punto de Ensayo / Prueba
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Hereda coordenadas del muestreo o frente activo si no capturas GPS. Puedes mover el pin al punto exacto de la prueba.
+            </p>
+          </div>
+          <SmartLocationButton
+            value={testGeo}
+            onChange={setTestGeo}
+            referenceLat={activeGeoRef.lat}
+            referenceLng={activeGeoRef.lng}
+            geofenceRadiusM={activeGeoRef.radius}
+            compact
+          />
+        </div>
+        <div className="lg:col-span-7">
+          <DdcLocationMap
+            lat={testGeo.lat}
+            lng={testGeo.lng}
+            referenceLat={activeGeoRef.lat}
+            referenceLng={activeGeoRef.lng}
+            referenceLabel={activeGeoRef.label}
+            geofenceRadiusM={activeGeoRef.radius}
+            heightClassName="h-56 lg:h-60"
+            ariaLabel="Mapa interactivo del punto de ensayo"
+            onLocationChange={(next) =>
+              setTestGeo((prev) => ({
+                ...prev,
+                lat: next.lat,
+                lng: next.lng,
+                location_source: next.location_source,
+              }))
+            }
+          />
+        </div>
+      </section>
 
       {activeTab === 'concrete' ? (
         <div className="space-y-6">
@@ -987,6 +1112,42 @@ export function TestsClient({
           )}
         </div>
       )}
+
+      {/* Stamped Photographic Evidence for Active / Selected Test */}
+      {(() => {
+        const selectedConcrete =
+          activeTab === 'concrete'
+            ? concreteRows.find((r) => r.id === selectedTestId) ?? concreteRows[0] ?? null
+            : null;
+        const selectedSoil =
+          activeTab === 'soil'
+            ? soilRows.find((r) => r.id === selectedTestId) ?? soilRows[0] ?? null
+            : null;
+        const activeTest = selectedConcrete ?? selectedSoil;
+        if (!activeTest) return null;
+        const linkedSample = samples.find((s) => s.id === activeTest.sample_id);
+        const linkedProject = projects.find((p) => p.id === linkedSample?.project_id) ?? activeProject;
+        if (!linkedProject) return null;
+        const refCode = selectedConcrete
+          ? selectedConcrete.specimen_code
+          : `${selectedSoil?.sample_folio ?? 'CALA'}-${selectedSoil?.layer_name ?? 'SUELO'}`;
+
+        return (
+          <EvidenceCaptureField
+            projectId={linkedProject.id}
+            projectName={linkedProject.name}
+            frontName={linkedSample?.front_name ?? activeFront?.name ?? null}
+            entityType="test"
+            entityId={activeTest.id}
+            referenceCode={refCode}
+            lat={activeTest.lat ?? testGeo.lat}
+            lng={activeTest.lng ?? testGeo.lng}
+            accuracyM={activeTest.accuracy_m ?? testGeo.accuracy_m}
+            locationSource={activeTest.location_source ?? testGeo.location_source}
+            disabled={activeTest.sample_status === 'certified'}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -19,6 +19,17 @@ export interface CanonicalCertificatePayload {
   sampled_at: string;
   verdict: 'approved' | 'approved_with_observations' | 'rejected';
   results: Array<Record<string, unknown>>;
+  evidence_hashes?: Array<{
+    id: string;
+    entity_type: string;
+    entity_id: string;
+    sha256_hex: string;
+    captured_at: string;
+    lat: number | null;
+    lng: number | null;
+    accuracy_m: number | null;
+    location_source: string;
+  }>;
   rules_snapshot?: Record<string, unknown>;
   computed_values?: Record<string, unknown>;
   criteria_source?: string;

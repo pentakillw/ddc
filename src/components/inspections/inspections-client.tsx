@@ -18,6 +18,14 @@ import {
   verdictToTone,
 } from '@/components/ui/status-badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { DdcLocationMap } from '@/components/maps/DdcLocationMap';
+import { SmartLocationButton } from '@/components/maps/SmartLocationButton';
+import { EvidenceCaptureField } from '@/components/evidence/EvidenceCaptureField';
+import {
+  formatCoordinates,
+  hasValidCoordinates,
+  type CapturedLocation,
+} from '@/lib/geo';
 import {
   SAMPLE_STATUS_LABELS,
   SAMPLE_VERDICT_LABELS,
@@ -83,6 +91,19 @@ export function InspectionsClient({
   const [temperatureC, setTemperatureC] = useState('');
   const [targetFc, setTargetFc] = useState('250');
   const [notes, setNotes] = useState('');
+  const [createGeo, setCreateGeo] = useState<CapturedLocation>({
+    lat: null,
+    lng: null,
+    accuracy_m: null,
+    location_source: 'project_default',
+  });
+  const [relocating, setRelocating] = useState(false);
+  const [detailGeo, setDetailGeo] = useState<CapturedLocation>({
+    lat: null,
+    lng: null,
+    accuracy_m: null,
+    location_source: 'project_default',
+  });
 
   const filteredSamples = useMemo(() => {
     return samples.filter((s) => {
@@ -111,6 +132,129 @@ export function InspectionsClient({
     [fronts, projectId]
   );
 
+  // Active reference coordinates for the create form (Front base -> Project base)
+  const createRefGeo = useMemo(() => {
+    const f = fronts.find((item) => item.id === frontId);
+    const p = projects.find((item) => item.id === projectId);
+    if (f && hasValidCoordinates(f.lat, f.lng)) {
+      return {
+        lat: f.lat as number,
+        lng: f.lng as number,
+        radius: f.geofence_radius_m ?? p?.geofence_radius_m ?? null,
+        label: `Frente ${f.code}: ${f.name}`,
+      };
+    }
+    if (p && hasValidCoordinates(p.lat, p.lng)) {
+      return {
+        lat: p.lat as number,
+        lng: p.lng as number,
+        radius: p.geofence_radius_m ?? null,
+        label: `Obra ${p.code}: ${p.name}`,
+      };
+    }
+    return { lat: null, lng: null, radius: null, label: null };
+  }, [fronts, projects, frontId, projectId]);
+
+  // Inherit front/project coordinates when not manually captured via GPS/pin
+  useEffect(() => {
+    if (createGeo.location_source === 'project_default') {
+      setCreateGeo({
+        lat: createRefGeo.lat,
+        lng: createRefGeo.lng,
+        accuracy_m: null,
+        location_source: 'project_default',
+      });
+    }
+  }, [createRefGeo.lat, createRefGeo.lng, createGeo.location_source]);
+
+  // Reference base coordinates for selected sample
+  const selectedRefGeo = useMemo(() => {
+    if (!selectedSample) return { lat: null, lng: null, radius: null, label: null };
+    const f = fronts.find((item) => item.id === selectedSample.front_id);
+    const p = projects.find((item) => item.id === selectedSample.project_id);
+    if (f && hasValidCoordinates(f.lat, f.lng)) {
+      return {
+        lat: f.lat as number,
+        lng: f.lng as number,
+        radius: f.geofence_radius_m ?? p?.geofence_radius_m ?? null,
+        label: `Frente ${f.code}: ${f.name}`,
+      };
+    }
+    if (p && hasValidCoordinates(p.lat, p.lng)) {
+      return {
+        lat: p.lat as number,
+        lng: p.lng as number,
+        radius: p.geofence_radius_m ?? null,
+        label: `Obra ${p.code}: ${p.name}`,
+      };
+    }
+    return { lat: null, lng: null, radius: null, label: null };
+  }, [selectedSample, fronts, projects]);
+
+  useEffect(() => {
+    if (!selectedSample) return;
+    setRelocating(false);
+    setDetailGeo({
+      lat: selectedSample.lat ?? selectedSample.gps_lat ?? selectedRefGeo.lat,
+      lng: selectedSample.lng ?? selectedSample.gps_lng ?? selectedRefGeo.lng,
+      accuracy_m: selectedSample.accuracy_m ?? null,
+      location_source:
+        selectedSample.location_source ??
+        (hasValidCoordinates(selectedSample.lat ?? selectedSample.gps_lat, selectedSample.lng ?? selectedSample.gps_lng)
+          ? 'gps'
+          : 'project_default'),
+    });
+  }, [selectedSample, selectedRefGeo.lat, selectedRefGeo.lng]);
+
+  async function handleSaveRelocation() {
+    if (!selectedSample || !hasValidCoordinates(detailGeo.lat, detailGeo.lng)) return;
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/inspections', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: selectedSample.id,
+          lat: detailGeo.lat,
+          lng: detailGeo.lng,
+          accuracy_m: detailGeo.accuracy_m,
+          location_source: detailGeo.location_source,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', message: json.error || 'No se pudo re-ubicar la inspección.' });
+      } else {
+        setSamples((prev) =>
+          prev.map((s) =>
+            s.id === selectedSample.id
+              ? {
+                  ...s,
+                  lat: detailGeo.lat,
+                  lng: detailGeo.lng,
+                  gps_lat: detailGeo.lat,
+                  gps_lng: detailGeo.lng,
+                  accuracy_m: detailGeo.accuracy_m,
+                  location_source: detailGeo.location_source,
+                }
+              : s
+          )
+        );
+        setRelocating(false);
+        setFeedback({
+          type: 'success',
+          message: `Ubicación actualizada (${formatCoordinates(detailGeo.lat, detailGeo.lng)}).`,
+        });
+        router.refresh();
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'Error de red al actualizar la ubicación.' });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -132,6 +276,13 @@ export function InspectionsClient({
           slump_cm: slumpCm ? Number(slumpCm) : null,
           temperature_c: temperatureC ? Number(temperatureC) : null,
           target_fc_kg_cm2: Number(targetFc || 250),
+          lat: createGeo.lat,
+          lng: createGeo.lng,
+          gps_lat: createGeo.lat,
+          gps_lng: createGeo.lng,
+          accuracy_m: createGeo.accuracy_m,
+          location_source: createGeo.lat !== null ? createGeo.location_source : null,
+          geofence_radius_m: createRefGeo.radius,
           notes: notes || null,
         }),
       });
@@ -418,6 +569,45 @@ export function InspectionsClient({
             )}
           </div>
 
+          {/* GPS + Interactive Map Section */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 pt-2 border-t border-slate-100">
+            <div className="lg:col-span-5 space-y-2">
+              <p className="text-xs font-bold uppercase text-slate-700">
+                Geolocalización del Muestreo (GPS / Pin en Mapa)
+              </p>
+              <p className="text-xs text-slate-500">
+                Si no capturas GPS, se heredan automáticamente las coordenadas base del frente activo.
+              </p>
+              <SmartLocationButton
+                value={createGeo}
+                onChange={setCreateGeo}
+                referenceLat={createRefGeo.lat}
+                referenceLng={createRefGeo.lng}
+                geofenceRadiusM={createRefGeo.radius}
+              />
+            </div>
+            <div className="lg:col-span-7">
+              <DdcLocationMap
+                lat={createGeo.lat}
+                lng={createGeo.lng}
+                referenceLat={createRefGeo.lat}
+                referenceLng={createRefGeo.lng}
+                referenceLabel={createRefGeo.label}
+                geofenceRadiusM={createRefGeo.radius}
+                heightClassName="h-60 lg:h-64"
+                ariaLabel="Mapa de ubicación del muestreo en campo"
+                onLocationChange={(next) =>
+                  setCreateGeo((prev) => ({
+                    ...prev,
+                    lat: next.lat,
+                    lng: next.lng,
+                    location_source: next.location_source,
+                  }))
+                }
+              />
+            </div>
+          </div>
+
           <div>
             <label htmlFor="insp-notes" className="block text-xs font-bold uppercase text-slate-700 mb-1">
               Observaciones de Campo
@@ -536,6 +726,19 @@ export function InspectionsClient({
                     <p className="text-xs text-slate-600">
                       {sample.front_name || sample.project_name || 'Sin frente'} · {sample.inspector_name}
                     </p>
+                    {hasValidCoordinates(sample.lat ?? sample.gps_lat, sample.lng ?? sample.gps_lng) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-700">
+                          <MapPin className="h-3 w-3 text-orange-600" aria-hidden="true" />
+                          {formatCoordinates(sample.lat ?? sample.gps_lat, sample.lng ?? sample.gps_lng)}
+                        </span>
+                        {sample.accuracy_m != null && (
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono font-bold text-emerald-900">
+                            ±{Math.round(sample.accuracy_m)}m
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="mt-3 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
                       <button
                         type="button"
@@ -696,6 +899,88 @@ export function InspectionsClient({
                     </div>
                   )}
                 </dl>
+
+                {/* Embedded Map & Re-locate Control */}
+                <div className="space-y-3 border-t border-slate-100 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Ubicación en Mapa y Geocerca
+                    </p>
+                    {!isSampleLocked(selectedSample.status) && (
+                      <button
+                        type="button"
+                        onClick={() => setRelocating((v) => !v)}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-orange-300 bg-orange-50 px-3 text-xs font-semibold text-orange-900 hover:bg-orange-100"
+                      >
+                        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{relocating ? 'Cancelar re-ubicación' : 'Re-ubicar punto'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <DdcLocationMap
+                    lat={detailGeo.lat}
+                    lng={detailGeo.lng}
+                    referenceLat={selectedRefGeo.lat}
+                    referenceLng={selectedRefGeo.lng}
+                    referenceLabel={selectedRefGeo.label}
+                    geofenceRadiusM={selectedRefGeo.radius}
+                    interactive={relocating && !isSampleLocked(selectedSample.status)}
+                    heightClassName="h-56"
+                    ariaLabel={`Mapa de ubicación de inspección ${selectedSample.folio}`}
+                    onLocationChange={(next) =>
+                      setDetailGeo((prev) => ({
+                        ...prev,
+                        lat: next.lat,
+                        lng: next.lng,
+                        location_source: next.location_source,
+                      }))
+                    }
+                  />
+
+                  {relocating && !isSampleLocked(selectedSample.status) && (
+                    <div className="space-y-2">
+                      <SmartLocationButton
+                        value={detailGeo}
+                        onChange={setDetailGeo}
+                        referenceLat={selectedRefGeo.lat}
+                        referenceLng={selectedRefGeo.lng}
+                        geofenceRadiusM={selectedRefGeo.radius}
+                        compact
+                      />
+                      <button
+                        type="button"
+                        disabled={submitting || !hasValidCoordinates(detailGeo.lat, detailGeo.lng)}
+                        onClick={handleSaveRelocation}
+                        className="min-h-[44px] w-full rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {submitting ? 'Guardando ubicación...' : 'Guardar nueva ubicación'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Stamped Photo Evidence Capture */}
+                <div className="border-t border-slate-100 pt-4">
+                  <EvidenceCaptureField
+                    projectId={selectedSample.project_id}
+                    projectName={selectedSample.project_name || 'Proyecto DDC'}
+                    frontName={selectedSample.front_name}
+                    entityType="inspection"
+                    entityId={selectedSample.id}
+                    referenceCode={selectedSample.folio}
+                    lat={detailGeo.lat}
+                    lng={detailGeo.lng}
+                    accuracyM={detailGeo.accuracy_m}
+                    locationSource={detailGeo.location_source}
+                    disabled={isSampleLocked(selectedSample.status)}
+                    onRelocateRequest={
+                      !isSampleLocked(selectedSample.status)
+                        ? () => setRelocating(true)
+                        : undefined
+                    }
+                  />
+                </div>
 
                 {!isSampleLocked(selectedSample.status) && (
                   <div className="space-y-2 border-t border-slate-100 pt-4">

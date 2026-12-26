@@ -25,6 +25,7 @@ export default async function TestsPage() {
       initialSoil={soil}
       samples={samples}
       projects={ctx.projects}
+      fronts={ctx.fronts}
       projectStandards={projectStandards}
     />
   );

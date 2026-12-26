@@ -7,6 +7,7 @@
 4. `202612250004_ddc_saas_commercial_rbac_admin.sql`: Legal consent tracking (`user_consents`), dynamic multi-tenant RBAC (`permissions`, `roles`, `role_permissions`, `tenant_members` with last-owner protection triggers and `has_permission`), commercial catalog and billing (`plans`, `subscriptions`), contact leads (`contact_requests`), organization status/suspension columns, and isolated platform administration (`platform_admins`, `platform_audit_logs`).
 5. `202612250005_ddc_platform_admin_full.sql` & `202612250006_ddc_crm_csm_fiscal.sql`: Platform admin operational modules, CRM/CSM, legal docs, and fiscal configuration.
 6. `202612260007_ddc_parametric_standards_engine.sql`: Lightweight metadata `standards_catalog`, tenant-scoped `project_standards`, immutable `rules_snapshot`/`computed_values`/`preliminary_verdict`/`requires_human_review` columns on `concrete_specimens`, `soil_tests`, `samples`, `certificates`, unified `material_tests` view (`security_invoker = true`), and strict tenant RLS + RBAC policies (`projects:manage`, `tests:create`, `tests:approve`, `certificates:issue`).
+7. `202612260008_ddc_maps_gps_evidence.sql`: Geolocation & geofencing columns (`lat`, `lng`, `accuracy_m`, `location_source`, `geofence_radius_m`, `zone_reference`) on `projects`, `project_fronts`, `samples`, `concrete_specimens`, `soil_tests`; `evidence_attachments` table with strict tenant RLS, RBAC permissions (`inspections:create`, `tests:create`, `rnc:create`), post-certification immutability trigger, and private Storage bucket `ddc-evidence` with tenant-folder RLS.
 
 ## Applying Migrations
 - With Supabase CLI: `supabase db push`
@@ -31,6 +32,46 @@ ORDER BY tablename, cmd;
 > **Warning**: Never run destructive rollbacks in production without taking a point-in-time backup (`pg_dump` / Supabase PITR).
 
 ```sql
+-- Rollback 0008 (Maps Geolocation, Geofencing & Evidence Attachments)
+DROP POLICY IF EXISTS "ddc_evidence_storage_insert_tenant" ON storage.objects;
+DROP POLICY IF EXISTS "ddc_evidence_storage_select_tenant" ON storage.objects;
+DROP TRIGGER IF EXISTS trg_evidence_immutable ON public.evidence_attachments;
+DROP FUNCTION IF EXISTS public.prevent_certified_evidence_mutation();
+DROP TABLE IF EXISTS public.evidence_attachments CASCADE;
+DROP FUNCTION IF EXISTS public.has_tenant_permission(TEXT, TEXT);
+ALTER TABLE public.soil_tests
+  DROP COLUMN IF EXISTS geofence_radius_m,
+  DROP COLUMN IF EXISTS location_source,
+  DROP COLUMN IF EXISTS accuracy_m,
+  DROP COLUMN IF EXISTS lng,
+  DROP COLUMN IF EXISTS lat;
+ALTER TABLE public.concrete_specimens
+  DROP COLUMN IF EXISTS geofence_radius_m,
+  DROP COLUMN IF EXISTS location_source,
+  DROP COLUMN IF EXISTS accuracy_m,
+  DROP COLUMN IF EXISTS lng,
+  DROP COLUMN IF EXISTS lat;
+ALTER TABLE public.samples
+  DROP COLUMN IF EXISTS geofence_radius_m,
+  DROP COLUMN IF EXISTS location_source,
+  DROP COLUMN IF EXISTS accuracy_m,
+  DROP COLUMN IF EXISTS lng,
+  DROP COLUMN IF EXISTS lat;
+ALTER TABLE public.project_fronts
+  DROP COLUMN IF EXISTS zone_reference,
+  DROP COLUMN IF EXISTS geofence_radius_m,
+  DROP COLUMN IF EXISTS location_source,
+  DROP COLUMN IF EXISTS accuracy_m,
+  DROP COLUMN IF EXISTS lng,
+  DROP COLUMN IF EXISTS lat;
+ALTER TABLE public.projects
+  DROP COLUMN IF EXISTS zone_reference,
+  DROP COLUMN IF EXISTS geofence_radius_m,
+  DROP COLUMN IF EXISTS location_source,
+  DROP COLUMN IF EXISTS accuracy_m,
+  DROP COLUMN IF EXISTS lng,
+  DROP COLUMN IF EXISTS lat;
+
 -- Rollback 0007 (Parametric Standards Engine & Immutable Snapshots)
 DROP VIEW IF EXISTS public.material_tests;
 DROP TABLE IF EXISTS public.project_standards CASCADE;

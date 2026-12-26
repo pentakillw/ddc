@@ -20,9 +20,22 @@ const createInspectionSchema = z.object({
   temperature_c: z.coerce.number().min(-10).max(80).optional().nullable(),
   gps_lat: z.coerce.number().min(-90).max(90).optional().nullable(),
   gps_lng: z.coerce.number().min(-180).max(180).optional().nullable(),
+  lat: z.coerce.number().min(-90).max(90).optional().nullable(),
+  lng: z.coerce.number().min(-180).max(180).optional().nullable(),
+  accuracy_m: z.coerce.number().min(0).optional().nullable(),
+  location_source: z.enum(['gps', 'manual_pin', 'project_default']).optional().nullable(),
+  geofence_radius_m: z.coerce.number().positive().optional().nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
   auto_schedule_concrete: z.boolean().optional().default(true),
   target_fc_kg_cm2: z.coerce.number().positive().optional().default(250),
+});
+
+const relocateInspectionSchema = z.object({
+  id: z.string().uuid(),
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  accuracy_m: z.coerce.number().min(0).optional().nullable(),
+  location_source: z.enum(['gps', 'manual_pin', 'project_default']).default('manual_pin'),
 });
 
 export async function POST(request: Request) {
@@ -45,33 +58,52 @@ export async function POST(request: Request) {
     sampleInput.folio ||
     `DDC-${nowIso.slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
-  const { data: sample, error } = await supabase
+  const resolvedLat = sampleInput.lat ?? sampleInput.gps_lat ?? null;
+  const resolvedLng = sampleInput.lng ?? sampleInput.gps_lng ?? null;
+
+  const basePayload = {
+    tenant_id: profile.tenant_id,
+    project_id: sampleInput.project_id,
+    front_id: sampleInput.front_id || null,
+    folio,
+    type: sampleInput.type,
+    element_name: sampleInput.element_name,
+    control_type: sampleInput.control_type,
+    location_detail: sampleInput.location_detail || null,
+    status: 'draft',
+    verdict: 'pending',
+    sampled_at: nowIso,
+    delivery_ticket: sampleInput.delivery_ticket || null,
+    supplier_name: sampleInput.supplier_name || null,
+    slump_cm: sampleInput.slump_cm ?? null,
+    temperature_c: sampleInput.temperature_c ?? null,
+    gps_lat: resolvedLat,
+    gps_lng: resolvedLng,
+    notes: sampleInput.notes || null,
+    inspector_id: profile.id,
+    inspector_name: profile.full_name,
+    created_by: profile.id,
+  };
+
+  let { data: sample, error } = await supabase
     .from('samples')
     .insert({
-      tenant_id: profile.tenant_id,
-      project_id: sampleInput.project_id,
-      front_id: sampleInput.front_id || null,
-      folio,
-      type: sampleInput.type,
-      element_name: sampleInput.element_name,
-      control_type: sampleInput.control_type,
-      location_detail: sampleInput.location_detail || null,
-      status: 'draft',
-      verdict: 'pending',
-      sampled_at: nowIso,
-      delivery_ticket: sampleInput.delivery_ticket || null,
-      supplier_name: sampleInput.supplier_name || null,
-      slump_cm: sampleInput.slump_cm ?? null,
-      temperature_c: sampleInput.temperature_c ?? null,
-      gps_lat: sampleInput.gps_lat ?? null,
-      gps_lng: sampleInput.gps_lng ?? null,
-      notes: sampleInput.notes || null,
-      inspector_id: profile.id,
-      inspector_name: profile.full_name,
-      created_by: profile.id,
+      ...basePayload,
+      lat: resolvedLat,
+      lng: resolvedLng,
+      accuracy_m: sampleInput.accuracy_m ?? null,
+      location_source:
+        sampleInput.location_source ?? (resolvedLat !== null && resolvedLng !== null ? 'gps' : null),
+      geofence_radius_m: sampleInput.geofence_radius_m ?? null,
     })
     .select()
     .single();
+
+  if (error && /column .* does not exist/i.test(error.message)) {
+    const fallback = await supabase.from('samples').insert(basePayload).select().single();
+    sample = fallback.data;
+    error = fallback.error;
+  }
 
   if (error || !sample) {
     return NextResponse.json({ error: error?.message ?? 'Error al registrar inspección' }, { status: 400 });
@@ -104,4 +136,71 @@ export async function POST(request: Request) {
   });
 
   return NextResponse.json({ data: sample }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  const auth = await requireTenantUser(['admin', 'field_tech', 'lab_tech', 'technical_manager']);
+  if ('error' in auth) return auth.error;
+
+  const body = await request.json().catch(() => null);
+  const parsed = relocateInspectionSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Coordenadas inválidas', details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const { supabase, profile } = auth;
+  const { id, lat, lng, accuracy_m, location_source } = parsed.data;
+
+  const { data: current } = await supabase
+    .from('samples')
+    .select('id, status')
+    .eq('id', id)
+    .eq('tenant_id', profile.tenant_id)
+    .single();
+
+  if (!current) {
+    return NextResponse.json({ error: 'Inspección no encontrada' }, { status: 404 });
+  }
+  if (current.status === 'certified') {
+    return NextResponse.json(
+      { error: 'La inspección está certificada y bloqueada contra edición.' },
+      { status: 409 }
+    );
+  }
+
+  let { data, error } = await supabase
+    .from('samples')
+    .update({
+      gps_lat: lat,
+      gps_lng: lng,
+      lat,
+      lng,
+      accuracy_m: accuracy_m ?? null,
+      location_source,
+    })
+    .eq('id', id)
+    .eq('tenant_id', profile.tenant_id)
+    .select()
+    .single();
+
+  if (error && /column .* does not exist/i.test(error.message)) {
+    const fallback = await supabase
+      .from('samples')
+      .update({ gps_lat: lat, gps_lng: lng })
+      .eq('id', id)
+      .eq('tenant_id', profile.tenant_id)
+      .select()
+      .single();
+    data = fallback.data;
+    error = fallback.error;
+  }
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
+  return NextResponse.json({ data });
 }

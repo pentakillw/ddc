@@ -22,6 +22,11 @@ const soilTestSchema = z.object({
   min_compaction_pct: z.coerce.number().positive().max(100).default(95),
   notes: z.string().trim().max(500).optional().nullable(),
   auto_open_rnc_on_fail: z.boolean().optional().default(false),
+  lat: z.coerce.number().min(-90).max(90).optional().nullable(),
+  lng: z.coerce.number().min(-180).max(180).optional().nullable(),
+  accuracy_m: z.coerce.number().min(0).optional().nullable(),
+  location_source: z.enum(['gps', 'manual_pin', 'project_default']).optional().nullable(),
+  geofence_radius_m: z.coerce.number().positive().optional().nullable(),
 });
 
 export async function POST(request: Request) {
@@ -134,6 +139,11 @@ export async function POST(request: Request) {
     computed_values: computed,
     preliminary_verdict: computed.preliminary_verdict,
     requires_human_review: computed.requires_human_review,
+    lat: input.lat ?? null,
+    lng: input.lng ?? null,
+    accuracy_m: input.accuracy_m ?? null,
+    location_source: input.location_source ?? (input.lat != null && input.lng != null ? 'manual_pin' : null),
+    geofence_radius_m: input.geofence_radius_m ?? null,
   };
 
   let { data: soilTest, error } = await supabase

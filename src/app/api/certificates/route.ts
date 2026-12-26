@@ -143,6 +143,32 @@ export async function POST(request: Request) {
   const concreteList = concreteRows ?? [];
   const soilList = soilRows ?? [];
 
+  // Query linked evidence_attachments (inspection + related concrete/soil tests) for cryptographic traceability
+  const linkedEntityIds = [
+    sample.id,
+    ...concreteList.map((r) => r.id),
+    ...soilList.map((r) => r.id),
+  ];
+
+  const { data: evidenceRows } = await supabase
+    .from('evidence_attachments')
+    .select('id, entity_type, entity_id, sha256_hex, captured_at, lat, lng, accuracy_m, location_source')
+    .eq('tenant_id', profile.tenant_id)
+    .in('entity_id', linkedEntityIds)
+    .order('id', { ascending: true });
+
+  const evidenceHashes = (evidenceRows ?? []).map((ev) => ({
+    id: ev.id,
+    entity_type: ev.entity_type,
+    entity_id: ev.entity_id,
+    sha256_hex: ev.sha256_hex,
+    captured_at: ev.captured_at,
+    lat: ev.lat !== null ? Number(ev.lat) : null,
+    lng: ev.lng !== null ? Number(ev.lng) : null,
+    accuracy_m: ev.accuracy_m !== null ? Number(ev.accuracy_m) : null,
+    location_source: ev.location_source,
+  }));
+
   const results: Array<Record<string, unknown>> = [
     ...concreteList.map((r) => ({
       kind: 'concrete',
@@ -249,6 +275,7 @@ export async function POST(request: Request) {
     sampled_at: sample.sampled_at,
     verdict,
     results,
+    evidence_hashes: evidenceHashes,
     rules_snapshot: frozenRulesSnapshot,
     computed_values: frozenComputedValues,
     criteria_source: CRITERIA_SOURCE_LABEL,

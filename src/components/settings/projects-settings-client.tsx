@@ -13,6 +13,9 @@ import {
   Save,
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
+import { DdcLocationMap } from '@/components/maps/DdcLocationMap';
+import { SmartLocationButton } from '@/components/maps/SmartLocationButton';
+import { formatCoordinates, hasValidCoordinates, type CapturedLocation } from '@/lib/geo';
 import { ROLE_LABELS } from '@/lib/domain/qc-calculations';
 import {
   CRITERIA_SOURCE_LABEL,
@@ -76,6 +79,14 @@ export function ProjectsSettingsClient({
   const [pLocation, setPLocation] = useState('');
   const [pFc, setPFc] = useState('250');
   const [pCompaction, setPCompaction] = useState('95');
+  const [pGeo, setPGeo] = useState<CapturedLocation>({
+    lat: null,
+    lng: null,
+    accuracy_m: null,
+    location_source: 'manual_pin',
+  });
+  const [pGeofenceRadius, setPGeofenceRadius] = useState('');
+  const [pZoneRef, setPZoneRef] = useState('');
 
   // Front form
   const [fProjectId, setFProjectId] = useState(initialProjects[0]?.id ?? '');
@@ -83,6 +94,29 @@ export function ProjectsSettingsClient({
   const [fName, setFName] = useState('');
   const [fSector, setFSector] = useState('');
   const [fResponsible, setFResponsible] = useState('');
+  const [fGeo, setFGeo] = useState<CapturedLocation>({
+    lat: null,
+    lng: null,
+    accuracy_m: null,
+    location_source: 'manual_pin',
+  });
+  const [fGeofenceRadius, setFGeofenceRadius] = useState('');
+  const [fZoneRef, setFZoneRef] = useState('');
+
+  // Base Location & Geofence Editor for existing projects / fronts
+  const [geoTargetKind, setGeoTargetKind] = useState<'project' | 'front'>('project');
+  const [geoTargetId, setGeoTargetId] = useState(initialProjects[0]?.id ?? '');
+  const [editGeo, setEditGeo] = useState<CapturedLocation>({
+    lat: initialProjects[0]?.lat ?? null,
+    lng: initialProjects[0]?.lng ?? null,
+    accuracy_m: initialProjects[0]?.accuracy_m ?? null,
+    location_source: initialProjects[0]?.location_source ?? 'manual_pin',
+  });
+  const [editGeofenceRadius, setEditGeofenceRadius] = useState(
+    initialProjects[0]?.geofence_radius_m ? String(initialProjects[0].geofence_radius_m) : ''
+  );
+  const [editZoneRef, setEditZoneRef] = useState(initialProjects[0]?.zone_reference ?? '');
+  const [savingLocation, setSavingLocation] = useState(false);
 
   // Project Standards Criteria form
   const [cProjectId, setCProjectId] = useState(initialProjects[0]?.id ?? '');
@@ -233,6 +267,81 @@ export function ProjectsSettingsClient({
     }
   }
 
+  // Sync location editor when target selection changes
+  useEffect(() => {
+    if (geoTargetKind === 'project') {
+      const target = projects.find((p) => p.id === geoTargetId) ?? projects[0];
+      if (!target) return;
+      if (target.id !== geoTargetId) setGeoTargetId(target.id);
+      setEditGeo({
+        lat: target.lat ?? null,
+        lng: target.lng ?? null,
+        accuracy_m: target.accuracy_m ?? null,
+        location_source: target.location_source ?? 'manual_pin',
+      });
+      setEditGeofenceRadius(target.geofence_radius_m ? String(target.geofence_radius_m) : '');
+      setEditZoneRef(target.zone_reference ?? '');
+    } else {
+      const target = fronts.find((f) => f.id === geoTargetId) ?? fronts[0];
+      if (!target) return;
+      if (target.id !== geoTargetId) setGeoTargetId(target.id);
+      setEditGeo({
+        lat: target.lat ?? null,
+        lng: target.lng ?? null,
+        accuracy_m: target.accuracy_m ?? null,
+        location_source: target.location_source ?? 'manual_pin',
+      });
+      setEditGeofenceRadius(target.geofence_radius_m ? String(target.geofence_radius_m) : '');
+      setEditZoneRef(target.zone_reference ?? '');
+    }
+  }, [geoTargetKind, geoTargetId, projects, fronts]);
+
+  async function handleSaveBaseLocation(e: React.FormEvent) {
+    e.preventDefault();
+    if (!geoTargetId) return;
+    setSavingLocation(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/projects', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: geoTargetKind,
+          id: geoTargetId,
+          lat: editGeo.lat,
+          lng: editGeo.lng,
+          accuracy_m: editGeo.accuracy_m,
+          location_source: editGeo.location_source,
+          geofence_radius_m: editGeofenceRadius ? Number(editGeofenceRadius) : null,
+          zone_reference: editZoneRef.trim() || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', message: json.error || 'Error al guardar ubicación base.' });
+      } else {
+        if (geoTargetKind === 'project') {
+          setProjects((prev) =>
+            prev.map((p) => (p.id === geoTargetId ? { ...p, ...json.data } : p))
+          );
+        } else {
+          setFronts((prev) =>
+            prev.map((f) => (f.id === geoTargetId ? { ...f, ...json.data } : f))
+          );
+        }
+        setFeedback({
+          type: 'success',
+          message: `Ubicación base y geocerca guardadas correctamente (${formatCoordinates(editGeo.lat, editGeo.lng)}).`,
+        });
+        router.refresh();
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'Error de red al guardar ubicación base.' });
+    } finally {
+      setSavingLocation(false);
+    }
+  }
+
   async function handleCreateProject(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -249,6 +358,12 @@ export function ProjectsSettingsClient({
           location: pLocation,
           target_fc_kg_cm2: Number(pFc),
           min_compaction_pct: Number(pCompaction),
+          lat: pGeo.lat,
+          lng: pGeo.lng,
+          accuracy_m: pGeo.accuracy_m,
+          location_source: pGeo.lat !== null ? pGeo.location_source : null,
+          geofence_radius_m: pGeofenceRadius ? Number(pGeofenceRadius) : null,
+          zone_reference: pZoneRef.trim() || null,
         }),
       });
       const json = await res.json();
@@ -262,6 +377,9 @@ export function ProjectsSettingsClient({
         setPClient('');
         setPName('');
         setPLocation('');
+        setPGeo({ lat: null, lng: null, accuracy_m: null, location_source: 'manual_pin' });
+        setPGeofenceRadius('');
+        setPZoneRef('');
         setFeedback({ type: 'success', message: `Proyecto ${json.data.name} registrado.` });
         router.refresh();
       }
@@ -287,6 +405,12 @@ export function ProjectsSettingsClient({
           name: fName,
           sector: fSector || null,
           responsible_name: fResponsible || null,
+          lat: fGeo.lat,
+          lng: fGeo.lng,
+          accuracy_m: fGeo.accuracy_m,
+          location_source: fGeo.lat !== null ? fGeo.location_source : null,
+          geofence_radius_m: fGeofenceRadius ? Number(fGeofenceRadius) : null,
+          zone_reference: fZoneRef.trim() || null,
         }),
       });
       const json = await res.json();
@@ -298,6 +422,9 @@ export function ProjectsSettingsClient({
         setFName('');
         setFSector('');
         setFResponsible('');
+        setFGeo({ lat: null, lng: null, accuracy_m: null, location_source: 'manual_pin' });
+        setFGeofenceRadius('');
+        setFZoneRef('');
         setFeedback({ type: 'success', message: `Frente ${json.data.name} registrado.` });
         router.refresh();
       }
@@ -476,7 +603,41 @@ export function ProjectsSettingsClient({
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
+            <div>
+              <label htmlFor="p-geofence" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Radio Geocerca (m)
+              </label>
+              <input
+                id="p-geofence"
+                type="number"
+                min="10"
+                step="10"
+                placeholder="Ej. 250"
+                value={pGeofenceRadius}
+                onChange={(e) => setPGeofenceRadius(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="p-zone" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Referencia de Zona
+              </label>
+              <input
+                id="p-zone"
+                type="text"
+                placeholder="Ej. Acceso Norte / Km 14+200"
+                value={pZoneRef}
+                onChange={(e) => setPZoneRef(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+            </div>
           </div>
+          <SmartLocationButton
+            value={pGeo}
+            onChange={setPGeo}
+            geofenceRadiusM={pGeofenceRadius ? Number(pGeofenceRadius) : null}
+            compact
+          />
           <button
             type="submit"
             disabled={submitting}
@@ -563,7 +724,41 @@ export function ProjectsSettingsClient({
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
+            <div>
+              <label htmlFor="f-geofence" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Radio Geocerca (m)
+              </label>
+              <input
+                id="f-geofence"
+                type="number"
+                min="10"
+                step="10"
+                placeholder="Ej. 150"
+                value={fGeofenceRadius}
+                onChange={(e) => setFGeofenceRadius(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="f-zone" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Referencia de Zona
+              </label>
+              <input
+                id="f-zone"
+                type="text"
+                placeholder="Ej. Eje A-D / Cimentación"
+                value={fZoneRef}
+                onChange={(e) => setFZoneRef(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+            </div>
           </div>
+          <SmartLocationButton
+            value={fGeo}
+            onChange={setFGeo}
+            geofenceRadiusM={fGeofenceRadius ? Number(fGeofenceRadius) : null}
+            compact
+          />
           <button
             type="submit"
             disabled={submitting || !fProjectId}
@@ -574,6 +769,192 @@ export function ProjectsSettingsClient({
           </button>
         </form>
       </div>
+
+      {/* Interactive Base Location & Geofence Map Editor */}
+      {projects.length > 0 && (
+        <section
+          id="ubicacion-proyectos"
+          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-5 scroll-mt-20"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <MapPin className="h-5 w-5 text-orange-600 mt-0.5 shrink-0" aria-hidden="true" />
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Ubicación Base y Geocerca (Proyectos y Frentes)
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Fija el punto base en el mapa o con GPS y define un radio opcional de geocerca para validar muestreos y ensayos en campo.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveBaseLocation} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-5 space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="geo-kind" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Tipo de entidad
+                  </label>
+                  <select
+                    id="geo-kind"
+                    value={geoTargetKind}
+                    onChange={(e) => {
+                      const nextKind = e.target.value as 'project' | 'front';
+                      setGeoTargetKind(nextKind);
+                      setGeoTargetId(
+                        nextKind === 'project'
+                          ? projects[0]?.id ?? ''
+                          : fronts[0]?.id ?? ''
+                      );
+                    }}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    <option value="project">Proyecto / Obra</option>
+                    <option value="front" disabled={fronts.length === 0}>
+                      Frente de Obra ({fronts.length})
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="geo-target" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Seleccionar {geoTargetKind === 'project' ? 'Proyecto' : 'Frente'}
+                  </label>
+                  <select
+                    id="geo-target"
+                    value={geoTargetId}
+                    onChange={(e) => setGeoTargetId(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {geoTargetKind === 'project'
+                      ? projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.code} — {p.name}
+                          </option>
+                        ))
+                      : fronts.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.code} — {f.name}
+                          </option>
+                        ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="geo-lat" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Latitud
+                  </label>
+                  <input
+                    id="geo-lat"
+                    type="number"
+                    step="0.000001"
+                    min="-90"
+                    max="90"
+                    value={editGeo.lat ?? ''}
+                    onChange={(e) =>
+                      setEditGeo((prev) => ({
+                        ...prev,
+                        lat: e.target.value ? Number(e.target.value) : null,
+                        location_source: 'manual_pin',
+                      }))
+                    }
+                    placeholder="Ej. 19.432608"
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="geo-lng" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Longitud
+                  </label>
+                  <input
+                    id="geo-lng"
+                    type="number"
+                    step="0.000001"
+                    min="-180"
+                    max="180"
+                    value={editGeo.lng ?? ''}
+                    onChange={(e) =>
+                      setEditGeo((prev) => ({
+                        ...prev,
+                        lng: e.target.value ? Number(e.target.value) : null,
+                        location_source: 'manual_pin',
+                      }))
+                    }
+                    placeholder="Ej. -99.133209"
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="geo-radius" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Radio Geocerca (m)
+                  </label>
+                  <input
+                    id="geo-radius"
+                    type="number"
+                    min="10"
+                    step="10"
+                    value={editGeofenceRadius}
+                    onChange={(e) => setEditGeofenceRadius(e.target.value)}
+                    placeholder="Opcional (ej. 200)"
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="geo-zone" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Referencia de Zona
+                  </label>
+                  <input
+                    id="geo-zone"
+                    type="text"
+                    value={editZoneRef}
+                    onChange={(e) => setEditZoneRef(e.target.value)}
+                    placeholder="Puerta, tramo o sector"
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <SmartLocationButton
+                value={editGeo}
+                onChange={setEditGeo}
+                geofenceRadiusM={editGeofenceRadius ? Number(editGeofenceRadius) : null}
+              />
+
+              <button
+                type="submit"
+                disabled={savingLocation || !geoTargetId}
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>{savingLocation ? 'Guardando ubicación...' : 'Guardar Ubicación Base'}</span>
+              </button>
+            </div>
+
+            <div className="lg:col-span-7">
+              <DdcLocationMap
+                lat={editGeo.lat}
+                lng={editGeo.lng}
+                geofenceRadiusM={editGeofenceRadius ? Number(editGeofenceRadius) : null}
+                heightClassName="h-72 lg:h-80"
+                ariaLabel="Mapa interactivo de ubicación base del proyecto o frente"
+                onLocationChange={(next) =>
+                  setEditGeo((prev) => ({
+                    ...prev,
+                    lat: next.lat,
+                    lng: next.lng,
+                    location_source: next.location_source,
+                  }))
+                }
+              />
+            </div>
+          </form>
+        </section>
+      )}
 
       {/* Parametric Project Standards Editor */}
       <section
@@ -910,6 +1291,14 @@ export function ProjectsSettingsClient({
                       <p className="text-xs text-slate-600">
                         Cliente: {p.client_name} · {p.location} · f&apos;c {p.target_fc_kg_cm2} kg/cm² · GC ≥{p.min_compaction_pct}%
                       </p>
+                      {hasValidCoordinates(p.lat, p.lng) && (
+                        <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-emerald-800">
+                          <MapPin className="h-3 w-3 text-orange-600" aria-hidden="true" />
+                          <span>{formatCoordinates(p.lat, p.lng)}</span>
+                          {p.geofence_radius_m ? <span>· Radio {Math.round(p.geofence_radius_m)}m</span> : null}
+                          {p.zone_reference ? <span>· {p.zone_reference}</span> : null}
+                        </p>
+                      )}
                     </div>
                     {pStandards.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1">

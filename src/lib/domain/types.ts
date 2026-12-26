@@ -23,6 +23,8 @@ export type SampleVerdict =
 export type RncSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type RncStatus = 'open' | 'in_progress' | 'in_review' | 'closed';
 export type CertificateStatus = 'valid' | 'superseded' | 'revoked';
+export type LocationSource = 'gps' | 'manual_pin' | 'project_default';
+export type EvidenceEntityType = 'inspection' | 'test' | 'rnc';
 
 export interface UserProfile {
   id: string;
@@ -45,6 +47,12 @@ export interface ProjectRecord {
   min_compaction_pct: number;
   target_quality_index_pct: number;
   status: 'active' | 'paused' | 'completed';
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
+  location_source?: LocationSource | null;
+  geofence_radius_m?: number | null;
+  zone_reference?: string | null;
   created_at: string;
 }
 
@@ -58,6 +66,12 @@ export interface ProjectFrontRecord {
   sector: string | null;
   responsible_name: string | null;
   is_active: boolean;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
+  location_source?: LocationSource | null;
+  geofence_radius_m?: number | null;
+  zone_reference?: string | null;
   created_at: string;
 }
 
@@ -78,6 +92,11 @@ export interface SampleRecord {
   sampled_at: string;
   gps_lat: number | null;
   gps_lng: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
+  location_source?: LocationSource | null;
+  geofence_radius_m?: number | null;
   delivery_ticket: string | null;
   supplier_name: string | null;
   slump_cm: number | null;
@@ -114,6 +133,11 @@ export interface ConcreteSpecimenRecord {
   computed_values?: Record<string, unknown> | null;
   preliminary_verdict?: 'PASS' | 'OBSERVATION' | 'FAIL_RNC' | 'MANUAL_REVIEW' | null;
   requires_human_review?: boolean;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
+  location_source?: LocationSource | null;
+  geofence_radius_m?: number | null;
   created_at: string;
 }
 
@@ -142,7 +166,35 @@ export interface SoilTestRecord {
   computed_values?: Record<string, unknown> | null;
   preliminary_verdict?: 'PASS' | 'OBSERVATION' | 'FAIL_RNC' | 'MANUAL_REVIEW' | null;
   requires_human_review?: boolean;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
+  location_source?: LocationSource | null;
+  geofence_radius_m?: number | null;
   created_at: string;
+}
+
+export interface EvidenceAttachmentRecord {
+  id: string;
+  tenant_id: string;
+  project_id: string;
+  entity_type: EvidenceEntityType;
+  entity_id: string;
+  original_path: string;
+  stamped_path: string;
+  sha256_hex: string;
+  lat: number | null;
+  lng: number | null;
+  accuracy_m: number | null;
+  captured_at: string;
+  location_source: LocationSource;
+  file_name?: string | null;
+  mime_type?: string | null;
+  file_size_bytes?: number | null;
+  created_by?: string | null;
+  created_at: string;
+  stamped_url?: string | null;
+  original_url?: string | null;
 }
 
 export interface NonConformityRecord {

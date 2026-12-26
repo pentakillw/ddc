@@ -136,11 +136,11 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
     await Promise.all([
       supabase
         .from('projects')
-        .select('id, tenant_id, code, client_name, name, location, target_fc_kg_cm2, min_compaction_pct, target_quality_index_pct, status, created_at')
+        .select('*')
         .order('created_at', { ascending: false }),
       supabase
         .from('project_fronts')
-        .select('id, tenant_id, project_id, code, name, sector, responsible_name, is_active, created_at, projects(name)')
+        .select('*, projects(name)')
         .order('created_at', { ascending: false }),
       profile
         ? subReader
@@ -220,16 +220,26 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
     }
   }
 
-  const projects: ProjectRecord[] = (projectsData ?? []).map((p) => ({
-    ...p,
-    target_fc_kg_cm2: Number(p.target_fc_kg_cm2),
-    min_compaction_pct: Number(p.min_compaction_pct),
-    target_quality_index_pct: Number(p.target_quality_index_pct),
-  }));
+  const projects: ProjectRecord[] = (projectsData ?? []).map((p) => {
+    const rec = p as Record<string, unknown>;
+    return {
+      ...p,
+      target_fc_kg_cm2: Number(p.target_fc_kg_cm2),
+      min_compaction_pct: Number(p.min_compaction_pct),
+      target_quality_index_pct: Number(p.target_quality_index_pct),
+      lat: rec.lat != null ? Number(rec.lat) : null,
+      lng: rec.lng != null ? Number(rec.lng) : null,
+      accuracy_m: rec.accuracy_m != null ? Number(rec.accuracy_m) : null,
+      location_source: (rec.location_source as ProjectRecord['location_source']) ?? null,
+      geofence_radius_m: rec.geofence_radius_m != null ? Number(rec.geofence_radius_m) : null,
+      zone_reference: (rec.zone_reference as string | null) ?? null,
+    };
+  });
 
   const fronts: ProjectFrontRecord[] = (frontsData ?? []).map((f) => {
     const proj = f.projects as { name?: string } | Array<{ name?: string }> | null | undefined;
     const projectName = Array.isArray(proj) ? proj[0]?.name : proj?.name;
+    const rec = f as Record<string, unknown>;
     return {
       id: f.id,
       tenant_id: f.tenant_id,
@@ -240,6 +250,12 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
       sector: f.sector,
       responsible_name: f.responsible_name,
       is_active: f.is_active,
+      lat: rec.lat != null ? Number(rec.lat) : null,
+      lng: rec.lng != null ? Number(rec.lng) : null,
+      accuracy_m: rec.accuracy_m != null ? Number(rec.accuracy_m) : null,
+      location_source: (rec.location_source as ProjectFrontRecord['location_source']) ?? null,
+      geofence_radius_m: rec.geofence_radius_m != null ? Number(rec.geofence_radius_m) : null,
+      zone_reference: (rec.zone_reference as string | null) ?? null,
       created_at: f.created_at,
     };
   });
@@ -262,15 +278,16 @@ export async function getSamples(): Promise<SampleRecord[]> {
 
   const { data } = await supabase
     .from('samples')
-    .select(
-      'id, tenant_id, project_id, front_id, folio, type, element_name, control_type, location_detail, status, verdict, sampled_at, gps_lat, gps_lng, delivery_ticket, supplier_name, slump_cm, temperature_c, evidence_url, notes, inspector_name, created_at, projects(name), project_fronts(name)'
-    )
+    .select('*, projects(name), project_fronts(name)')
     .order('created_at', { ascending: false })
     .limit(100);
 
   return (data ?? []).map((row) => {
     const proj = row.projects as { name?: string } | Array<{ name?: string }> | null | undefined;
     const front = row.project_fronts as { name?: string } | Array<{ name?: string }> | null | undefined;
+    const rec = row as Record<string, unknown>;
+    const lat = rec.lat != null ? Number(rec.lat) : row.gps_lat !== null ? Number(row.gps_lat) : null;
+    const lng = rec.lng != null ? Number(rec.lng) : row.gps_lng !== null ? Number(row.gps_lng) : null;
     return {
       id: row.id,
       tenant_id: row.tenant_id,
@@ -288,6 +305,11 @@ export async function getSamples(): Promise<SampleRecord[]> {
       sampled_at: row.sampled_at,
       gps_lat: row.gps_lat !== null ? Number(row.gps_lat) : null,
       gps_lng: row.gps_lng !== null ? Number(row.gps_lng) : null,
+      lat,
+      lng,
+      accuracy_m: rec.accuracy_m != null ? Number(rec.accuracy_m) : null,
+      location_source: (rec.location_source as SampleRecord['location_source']) ?? null,
+      geofence_radius_m: rec.geofence_radius_m != null ? Number(rec.geofence_radius_m) : null,
       delivery_ticket: row.delivery_ticket,
       supplier_name: row.supplier_name,
       slump_cm: row.slump_cm !== null ? Number(row.slump_cm) : null,
@@ -306,15 +328,14 @@ export async function getConcreteSpecimens(): Promise<ConcreteSpecimenRecord[]> 
 
   const { data } = await supabase
     .from('concrete_specimens')
-    .select(
-      'id, tenant_id, sample_id, specimen_code, age_days, scheduled_break_date, tested_at, diameter_cm, target_fc_kg_cm2, load_kn, area_cm2, result_fc_kg_cm2, result_pct_fc, pass, machine_id, notes, created_at, samples(folio, status)'
-    )
+    .select('*, samples(folio, status)')
     .order('scheduled_break_date', { ascending: true })
     .limit(100);
 
   return (data ?? []).map((row) => {
     const sample = row.samples as { folio?: string; status?: SampleRecord['status'] } | Array<{ folio?: string; status?: SampleRecord['status'] }> | null | undefined;
     const s = Array.isArray(sample) ? sample[0] : sample;
+    const rec = row as Record<string, unknown>;
     return {
       id: row.id,
       tenant_id: row.tenant_id,
@@ -334,6 +355,11 @@ export async function getConcreteSpecimens(): Promise<ConcreteSpecimenRecord[]> 
       pass: row.pass,
       machine_id: row.machine_id,
       notes: row.notes,
+      lat: rec.lat != null ? Number(rec.lat) : null,
+      lng: rec.lng != null ? Number(rec.lng) : null,
+      accuracy_m: rec.accuracy_m != null ? Number(rec.accuracy_m) : null,
+      location_source: (rec.location_source as ConcreteSpecimenRecord['location_source']) ?? null,
+      geofence_radius_m: rec.geofence_radius_m != null ? Number(rec.geofence_radius_m) : null,
       created_at: row.created_at,
     };
   });
@@ -345,15 +371,14 @@ export async function getSoilTests(): Promise<SoilTestRecord[]> {
 
   const { data } = await supabase
     .from('soil_tests')
-    .select(
-      'id, tenant_id, sample_id, layer_name, station_chainage, proctor_ref_code, pvsm_lab_kg_m3, optimal_moisture_pct, field_pvs_kg_m3, field_moisture_pct, min_compaction_pct, compaction_pct, pass, tested_at, notes, created_at, samples(folio, status)'
-    )
+    .select('*, samples(folio, status)')
     .order('tested_at', { ascending: false })
     .limit(100);
 
   return (data ?? []).map((row) => {
     const sample = row.samples as { folio?: string; status?: SampleRecord['status'] } | Array<{ folio?: string; status?: SampleRecord['status'] }> | null | undefined;
     const s = Array.isArray(sample) ? sample[0] : sample;
+    const rec = row as Record<string, unknown>;
     return {
       id: row.id,
       tenant_id: row.tenant_id,
@@ -372,6 +397,11 @@ export async function getSoilTests(): Promise<SoilTestRecord[]> {
       pass: Boolean(row.pass),
       tested_at: row.tested_at,
       notes: row.notes,
+      lat: rec.lat != null ? Number(rec.lat) : null,
+      lng: rec.lng != null ? Number(rec.lng) : null,
+      accuracy_m: rec.accuracy_m != null ? Number(rec.accuracy_m) : null,
+      location_source: (rec.location_source as SoilTestRecord['location_source']) ?? null,
+      geofence_radius_m: rec.geofence_radius_m != null ? Number(rec.geofence_radius_m) : null,
       created_at: row.created_at,
     };
   });
