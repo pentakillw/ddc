@@ -107,6 +107,13 @@ export interface ConcreteSpecimenRecord {
   pass: boolean | null;
   machine_id: string | null;
   notes: string | null;
+  standard_code?: string | null;
+  edition_year?: number | null;
+  unit_system?: 'metric' | 'imperial';
+  rules_snapshot?: Record<string, unknown> | null;
+  computed_values?: Record<string, unknown> | null;
+  preliminary_verdict?: 'PASS' | 'OBSERVATION' | 'FAIL_RNC' | 'MANUAL_REVIEW' | null;
+  requires_human_review?: boolean;
   created_at: string;
 }
 
@@ -128,6 +135,13 @@ export interface SoilTestRecord {
   pass: boolean;
   tested_at: string;
   notes: string | null;
+  standard_code?: string | null;
+  edition_year?: number | null;
+  unit_system?: 'metric' | 'imperial';
+  rules_snapshot?: Record<string, unknown> | null;
+  computed_values?: Record<string, unknown> | null;
+  preliminary_verdict?: 'PASS' | 'OBSERVATION' | 'FAIL_RNC' | 'MANUAL_REVIEW' | null;
+  requires_human_review?: boolean;
   created_at: string;
 }
 
@@ -167,6 +181,9 @@ export interface CertificateRecord {
   superseded_by_id: string | null;
   verdict: Exclude<SampleVerdict, 'pending'>;
   canonical_payload: Record<string, unknown>;
+  rules_snapshot?: Record<string, unknown> | null;
+  computed_values?: Record<string, unknown> | null;
+  criteria_source?: string | null;
   sha256_hash: string;
   verify_token: string;
   status: CertificateStatus;

@@ -38,7 +38,20 @@ export async function GET(
       : sample.project_fronts
     : null;
 
-  const payload = (cert.canonical_payload ?? {}) as { results?: Array<Record<string, unknown>> };
+  const payload = (cert.canonical_payload ?? {}) as {
+    results?: Array<Record<string, unknown>>;
+    rules_snapshot?: {
+      standard_code?: string;
+      edition_year?: number | null;
+      region?: string;
+      unit_system?: string;
+      custom_reference_label?: string | null;
+      criteria_source?: string;
+      legal_notice?: string;
+    };
+    criteria_source?: string;
+    legal_notice?: string;
+  };
   const resultsSummary = (payload.results ?? []).map((r) => {
     if (r.kind === 'concrete') {
       return {
@@ -53,6 +66,19 @@ export async function GET(
       status: r.pass ? 'CUMPLE' : 'NO CUMPLE',
     };
   });
+
+  const snap = payload.rules_snapshot;
+  const standardReference = snap?.standard_code
+    ? `${snap.standard_code}${snap.edition_year ? ` (${snap.edition_year})` : ''}${snap.region ? ` · ${snap.region}` : ''}${snap.unit_system ? ` · ${snap.unit_system === 'imperial' ? 'Imperial' : 'Metrico'}` : ''}${snap.custom_reference_label ? ` · ${snap.custom_reference_label}` : ''}`
+    : null;
+  const criteriaSource =
+    payload.criteria_source ||
+    snap?.criteria_source ||
+    'Configurado por la organizacion';
+  const legalDisclaimer =
+    payload.legal_notice ||
+    snap?.legal_notice ||
+    'DDC ejecuta calculos parametricos con los criterios definidos por el cliente y no reemplaza ni redistribuye normas vigentes.';
 
   const verifyUrl = `${getAppUrl()}/verify/${cert.verify_token}`;
   const pdfBytes = await generateCertificatePdfBytes({
@@ -70,6 +96,9 @@ export async function GET(
     sha256Hash: cert.sha256_hash,
     verifyUrl,
     resultsSummary,
+    standardReference,
+    criteriaSource,
+    legalDisclaimer,
   });
 
   return new NextResponse(Buffer.from(pdfBytes), {

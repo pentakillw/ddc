@@ -1,16 +1,38 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FlaskConical, Mountain, Plus, CheckCircle2, XCircle } from 'lucide-react';
+import {
+  FlaskConical,
+  Mountain,
+  Plus,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
-  calculateConcreteCompression,
-  calculateSoilCompaction,
-} from '@/lib/domain/qc-calculations';
+  CRITERIA_SOURCE_LABEL,
+  LEGAL_DISCLAIMER_TEXT,
+  PRELIMINARY_VERDICT_LABELS,
+  evaluateConcreteTest,
+  evaluateSoilTest,
+  resolveConcreteCriteria,
+  resolveSoilCriteria,
+  type ConcreteCriteriaConfig,
+  type DensityUnit,
+  type ForceUnit,
+  type LengthUnit,
+  type ProjectStandardRecord,
+  type SoilCriteriaConfig,
+  type StressUnit,
+} from '@/lib/qc-engine';
 import type {
   ConcreteSpecimenRecord,
+  ProjectRecord,
   SampleRecord,
   SoilTestRecord,
 } from '@/lib/domain/types';
@@ -19,12 +41,16 @@ interface TestsClientProps {
   initialConcrete: ConcreteSpecimenRecord[];
   initialSoil: SoilTestRecord[];
   samples: SampleRecord[];
+  projects?: ProjectRecord[];
+  projectStandards?: ProjectStandardRecord[];
 }
 
 export function TestsClient({
   initialConcrete,
   initialSoil,
   samples,
+  projects = [],
+  projectStandards = [],
 }: TestsClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<'concrete' | 'soil'>('concrete');
@@ -55,17 +81,86 @@ export function TestsClient({
   const [specimenCode, setSpecimenCode] = useState('');
   const [ageDays, setAgeDays] = useState('28');
   const [diameterCm, setDiameterCm] = useState('15');
+  const [diameterUnit, setDiameterUnit] = useState<LengthUnit>('cm');
   const [targetFc, setTargetFc] = useState('250');
+  const [targetFcUnit, setTargetFcUnit] = useState<StressUnit>('kg/cm2');
   const [loadKn, setLoadKn] = useState('');
+  const [loadUnit, setLoadUnit] = useState<ForceUnit>('kN');
 
   // Soil form state
   const [sSampleId, setSSampleId] = useState(soilSamples[0]?.id ?? '');
   const [layerName, setLayerName] = useState('');
   const [stationChainage, setStationChainage] = useState('');
+  const [densityUnit, setDensityUnit] = useState<DensityUnit>('kg/m3');
   const [pvsmLab, setPvsmLab] = useState('1950');
   const [fieldPvs, setFieldPvs] = useState('');
   const [minCompaction, setMinCompaction] = useState('95');
+  const [optimalMoisture, setOptimalMoisture] = useState('');
   const [fieldMoisture, setFieldMoisture] = useState('');
+
+  // Resolve active project & inherited standard for the selected sample
+  const activeSample = useMemo(() => {
+    const id = activeTab === 'concrete' ? cSampleId : sSampleId;
+    return samples.find((s) => s.id === id) ?? null;
+  }, [activeTab, cSampleId, sSampleId, samples]);
+
+  const activeProject = useMemo(() => {
+    if (activeSample) {
+      return projects.find((p) => p.id === activeSample.project_id) ?? null;
+    }
+    return projects[0] ?? null;
+  }, [activeSample, projects]);
+
+  const activeProjectStandard = useMemo(() => {
+    if (!activeProject) return null;
+    return (
+      projectStandards.find(
+        (ps) => ps.project_id === activeProject.id && ps.category === activeTab
+      ) ?? null
+    );
+  }, [activeProject, projectStandards, activeTab]);
+
+  const inheritedConcreteCriteria = useMemo(
+    () =>
+      resolveConcreteCriteria({
+        target_fc_kg_cm2: activeProject?.target_fc_kg_cm2 ?? 250,
+        ...(activeProjectStandard?.category === 'concrete'
+          ? (activeProjectStandard.criteria_json as Partial<ConcreteCriteriaConfig>)
+          : {}),
+      }),
+    [activeProject, activeProjectStandard]
+  );
+
+  const inheritedSoilCriteria = useMemo(
+    () =>
+      resolveSoilCriteria({
+        min_compaction_pct: activeProject?.min_compaction_pct ?? 95,
+        ...(activeProjectStandard?.category === 'soil'
+          ? (activeProjectStandard.criteria_json as Partial<SoilCriteriaConfig>)
+          : {}),
+      }),
+    [activeProject, activeProjectStandard]
+  );
+
+  // Sync inherited project defaults when switching selected sample
+  useEffect(() => {
+    if (!activeSample) return;
+    if (activeTab === 'concrete') {
+      setTargetFc(String(inheritedConcreteCriteria.target_fc_kg_cm2));
+      setTargetFcUnit('kg/cm2');
+      setDiameterCm(String(inheritedConcreteCriteria.nominal_diameter_cm));
+      setDiameterUnit('cm');
+    } else {
+      setMinCompaction(String(inheritedSoilCriteria.min_compaction_pct));
+      setPvsmLab(String(inheritedSoilCriteria.gamma_d_max_kg_m3));
+      setDensityUnit('kg/m3');
+      setOptimalMoisture(
+        inheritedSoilCriteria.optimal_moisture_pct !== null
+          ? String(inheritedSoilCriteria.optimal_moisture_pct)
+          : ''
+      );
+    }
+  }, [activeSample, activeTab, inheritedConcreteCriteria, inheritedSoilCriteria]);
 
   const concretePreview = useMemo(() => {
     const load = Number(loadKn);
@@ -74,16 +169,29 @@ export function TestsClient({
     const age = Number(ageDays);
     if (!loadKn || Number.isNaN(load) || d <= 0 || tFc <= 0) return null;
     try {
-      return calculateConcreteCompression({
-        loadKn: load,
-        diameterCm: d,
-        targetFcKgCm2: tFc,
+      return evaluateConcreteTest({
+        loadValue: load,
+        loadUnit,
+        diameterValue: d,
+        diameterUnit,
+        targetFcValue: tFc,
+        targetFcUnit,
         ageDays: age,
+        criteria: inheritedConcreteCriteria,
       });
     } catch {
       return null;
     }
-  }, [loadKn, diameterCm, targetFc, ageDays]);
+  }, [
+    loadKn,
+    loadUnit,
+    diameterCm,
+    diameterUnit,
+    targetFc,
+    targetFcUnit,
+    ageDays,
+    inheritedConcreteCriteria,
+  ]);
 
   const soilPreview = useMemo(() => {
     const lab = Number(pvsmLab);
@@ -91,15 +199,27 @@ export function TestsClient({
     const minC = Number(minCompaction);
     if (!fieldPvs || lab <= 0 || field <= 0) return null;
     try {
-      return calculateSoilCompaction({
-        pvsmLabKgM3: lab,
-        fieldPvsKgM3: field,
+      return evaluateSoilTest({
+        gammaDMaxValue: lab,
+        fieldPvsValue: field,
+        densityUnit,
         minCompactionPct: minC,
+        optimalMoisturePct: optimalMoisture ? Number(optimalMoisture) : null,
+        fieldMoisturePct: fieldMoisture ? Number(fieldMoisture) : null,
+        criteria: inheritedSoilCriteria,
       });
     } catch {
       return null;
     }
-  }, [pvsmLab, fieldPvs, minCompaction]);
+  }, [
+    pvsmLab,
+    fieldPvs,
+    densityUnit,
+    minCompaction,
+    optimalMoisture,
+    fieldMoisture,
+    inheritedSoilCriteria,
+  ]);
 
   async function submitConcrete(e: React.FormEvent) {
     e.preventDefault();
@@ -114,8 +234,11 @@ export function TestsClient({
           specimen_code: specimenCode,
           age_days: Number(ageDays),
           diameter_cm: Number(diameterCm),
+          diameter_unit: diameterUnit,
           target_fc_kg_cm2: Number(targetFc),
+          target_fc_unit: targetFcUnit,
           load_kn: Number(loadKn),
+          load_unit: loadUnit,
         }),
       });
       const json = await res.json();
@@ -125,9 +248,9 @@ export function TestsClient({
         setConcreteRows((prev) => [json.data, ...prev.filter((r) => r.id !== json.data.id)]);
         setFeedback({
           type: 'success',
-          message: json.auto_rnc
-            ? `Ensayo guardado (NO CUMPLE). Se abrió automáticamente la RNC ${json.auto_rnc.code}.`
-            : `Ensayo ${specimenCode} registrado correctamente.`,
+          message: json.requires_human_review
+            ? `Ensayo ${specimenCode} registrado con snapshot inmutable. Marcado para revisión humana (${PRELIMINARY_VERDICT_LABELS[json.calculation.preliminary_verdict as keyof typeof PRELIMINARY_VERDICT_LABELS] ?? 'Revisión'}).`
+            : `Ensayo ${specimenCode} registrado correctamente con snapshot inmutable.`,
         });
         setSpecimenCode('');
         setLoadKn('');
@@ -154,7 +277,9 @@ export function TestsClient({
           station_chainage: stationChainage || null,
           pvsm_lab_kg_m3: Number(pvsmLab),
           field_pvs_kg_m3: Number(fieldPvs),
+          density_unit: densityUnit,
           min_compaction_pct: Number(minCompaction),
+          optimal_moisture_pct: optimalMoisture ? Number(optimalMoisture) : null,
           field_moisture_pct: fieldMoisture ? Number(fieldMoisture) : null,
         }),
       });
@@ -165,9 +290,9 @@ export function TestsClient({
         setSoilRows((prev) => [json.data, ...prev]);
         setFeedback({
           type: 'success',
-          message: json.auto_rnc
-            ? `Ensayo guardado (NO CUMPLE). Se abrió automáticamente la RNC ${json.auto_rnc.code}.`
-            : `Ensayo de terracerías en ${layerName} registrado correctamente.`,
+          message: json.requires_human_review
+            ? `Ensayo en ${layerName} registrado con snapshot inmutable. Marcado para revisión humana y posible RNC.`
+            : `Ensayo de terracerías en ${layerName} registrado correctamente con snapshot inmutable.`,
         });
         setLayerName('');
         setFieldPvs('');
@@ -182,17 +307,81 @@ export function TestsClient({
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-bold uppercase tracking-wider text-orange-600">
-          MÓDULOS M3 &amp; M4 · LABORATORIO DE MATERIALES
-        </p>
-        <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
-          Ensayos de Concreto y Terracerías
-        </h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-orange-600">
+            MÓDULOS M3 &amp; M4 · LABORATORIO DE MATERIALES
+          </p>
+          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
+            Ensayos de Concreto y Terracerías
+          </h1>
+        </div>
+        <Link
+          href="/settings/projects#criterios-proyecto"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+        >
+          <SlidersHorizontal className="h-4 w-4 text-orange-600" aria-hidden="true" />
+          <span>Editar criterios del proyecto</span>
+        </Link>
       </div>
 
+      {/* Active Standard & Inherited Project Parameters Banner */}
+      <section
+        aria-label="Norma activa y criterios heredados del proyecto"
+        className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-full bg-amber-900 px-2.5 py-0.5 font-mono font-bold text-amber-100">
+              {activeProjectStandard?.standard_code ??
+                (activeTab === 'concrete' ? 'CUSTOM-CONCRETE' : 'CUSTOM-SOIL')}
+              {activeProjectStandard?.edition_year ? ` (${activeProjectStandard.edition_year})` : ''}
+            </span>
+            <span className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 font-semibold text-amber-950">
+              {activeProjectStandard?.region ?? 'MX'} ·{' '}
+              {activeProjectStandard?.unit_system === 'imperial' ? 'Imperial' : 'Métrico'}
+            </span>
+            <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-slate-700 border border-slate-200">
+              {CRITERIA_SOURCE_LABEL}
+            </span>
+          </div>
+          {activeProject && (
+            <span className="text-xs font-semibold text-slate-700">
+              Proyecto: <span className="font-mono text-orange-700">{activeProject.code}</span> · {activeProject.name}
+            </span>
+          )}
+        </div>
+
+        <p className="text-xs text-slate-700">
+          {activeTab === 'concrete' ? (
+            <>
+              Parámetros heredados: <strong>f&apos;c {inheritedConcreteCriteria.target_fc_kg_cm2} kg/cm²</strong> ·
+              Ø nominal <strong>{inheritedConcreteCriteria.nominal_diameter_cm} cm</strong> · Umbrales:{' '}
+              7d ≥{inheritedConcreteCriteria.age_thresholds_pct['7'] ?? 70}% ·
+              14d ≥{inheritedConcreteCriteria.age_thresholds_pct['14'] ?? 85}% ·
+              28d ≥{inheritedConcreteCriteria.age_thresholds_pct['28'] ?? 100}%
+              {activeProjectStandard?.custom_reference_label
+                ? ` · Ref: ${activeProjectStandard.custom_reference_label}`
+                : ''}
+            </>
+          ) : (
+            <>
+              Parámetros heredados: <strong>GC ≥{inheritedSoilCriteria.min_compaction_pct}%</strong> ·
+              PVSM ref <strong>{inheritedSoilCriteria.gamma_d_max_kg_m3} kg/m³</strong>
+              {inheritedSoilCriteria.optimal_moisture_pct !== null
+                ? ` · Humedad óptima ${inheritedSoilCriteria.optimal_moisture_pct}% (±${inheritedSoilCriteria.moisture_tolerance_pct}%)`
+                : ''}
+              {activeProjectStandard?.custom_reference_label
+                ? ` · Ref: ${activeProjectStandard.custom_reference_label}`
+                : ''}
+            </>
+          )}
+        </p>
+        <p className="text-[11px] text-slate-600">{LEGAL_DISCLAIMER_TEXT}</p>
+      </section>
+
       {/* Accessible Tabs */}
-      <div role="tablist" aria-label="Familias de ensayos" className="flex gap-2 border-b border-slate-200 pb-2">
+      <div role="tablist" aria-label="Familias de ensayos" className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         <button
           type="button"
           role="tab"
@@ -243,11 +432,13 @@ export function TestsClient({
             onSubmit={submitConcrete}
             className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-slate-900">
                 Captura de Ruptura a Compresión (f_c = P / A)
               </h2>
-              <span className="text-xs font-mono text-slate-500">1 kN = 101.97 kgf</span>
+              <span className="text-xs font-mono text-slate-500">
+                Métrico / Imperial · Snapshot inmutable
+              </span>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -294,77 +485,139 @@ export function TestsClient({
                   onChange={(e) => setAgeDays(e.target.value)}
                   className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                 >
-                  <option value="7">7 días (ref. ≥70%)</option>
-                  <option value="14">14 días (ref. ≥85%)</option>
-                  <option value="28">28 días (criterio ≥100%)</option>
-                  <option value="56">56 días (criterio ≥100%)</option>
+                  <option value="7">7 días (ref. ≥{inheritedConcreteCriteria.age_thresholds_pct['7'] ?? 70}%)</option>
+                  <option value="14">14 días (ref. ≥{inheritedConcreteCriteria.age_thresholds_pct['14'] ?? 85}%)</option>
+                  <option value="28">28 días (criterio ≥{inheritedConcreteCriteria.age_thresholds_pct['28'] ?? 100}%)</option>
+                  <option value="56">56 días (criterio ≥{inheritedConcreteCriteria.age_thresholds_pct['56'] ?? 100}%)</option>
                 </select>
               </div>
               <div>
                 <label htmlFor="c-diam" className="block text-xs font-bold uppercase text-slate-700 mb-1">
-                  Diámetro (cm)
+                  Diámetro ({diameterUnit})
                 </label>
-                <input
-                  id="c-diam"
-                  type="number"
-                  step="0.1"
-                  value={diameterCm}
-                  onChange={(e) => setDiameterCm(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    id="c-diam"
+                    type="number"
+                    step="0.01"
+                    value={diameterCm}
+                    onChange={(e) => setDiameterCm(e.target.value)}
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                  <select
+                    aria-label="Unidad de diámetro"
+                    value={diameterUnit}
+                    onChange={(e) => setDiameterUnit(e.target.value as LengthUnit)}
+                    className="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 px-2 text-xs font-semibold"
+                  >
+                    <option value="cm">cm</option>
+                    <option value="mm">mm</option>
+                    <option value="in">in</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <label htmlFor="c-target" className="block text-xs font-bold uppercase text-slate-700 mb-1">
-                  f&apos;c Diseño (kg/cm²) *
+                  f&apos;c Diseño ({targetFcUnit === 'kg/cm2' ? 'kg/cm²' : targetFcUnit}) *
                 </label>
-                <input
-                  id="c-target"
-                  type="number"
-                  required
-                  value={targetFc}
-                  onChange={(e) => setTargetFc(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    id="c-target"
+                    type="number"
+                    step="0.1"
+                    required
+                    value={targetFc}
+                    onChange={(e) => setTargetFc(e.target.value)}
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                  <select
+                    aria-label="Unidad de f'c diseño"
+                    value={targetFcUnit}
+                    onChange={(e) => setTargetFcUnit(e.target.value as StressUnit)}
+                    className="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 px-2 text-xs font-semibold"
+                  >
+                    <option value="kg/cm2">kg/cm²</option>
+                    <option value="MPa">MPa</option>
+                    <option value="psi">psi</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <label htmlFor="c-load" className="block text-xs font-bold uppercase text-slate-700 mb-1">
-                  Carga Máxima Prensa (kN) *
+                  Carga Máxima Prensa ({loadUnit}) *
                 </label>
-                <input
-                  id="c-load"
-                  type="number"
-                  step="0.01"
-                  required
-                  value={loadKn}
-                  onChange={(e) => setLoadKn(e.target.value)}
-                  placeholder="Ej. 465.2"
-                  className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    id="c-load"
+                    type="number"
+                    step="0.01"
+                    required
+                    value={loadKn}
+                    onChange={(e) => setLoadKn(e.target.value)}
+                    placeholder="Ej. 465.2"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                  <select
+                    aria-label="Unidad de carga"
+                    value={loadUnit}
+                    onChange={(e) => setLoadUnit(e.target.value as ForceUnit)}
+                    className="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 px-2 text-xs font-semibold"
+                  >
+                    <option value="kN">kN</option>
+                    <option value="kgf">kgf</option>
+                    <option value="lbf">lbf</option>
+                    <option value="kip">kip</option>
+                  </select>
+                </div>
               </div>
             </div>
 
             {concretePreview && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
-                <div className="space-x-4">
-                  <span>
-                    Esfuerzo: <strong>{concretePreview.resultFcKgCm2} kg/cm²</strong> ({concretePreview.resultFcMpa} MPa)
-                  </span>
-                  <span>
-                    Alcance: <strong>{concretePreview.resultPctFc}%</strong> (mín. {concretePreview.requiredPctForAge}%)
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    <span>
+                      Esfuerzo: <strong>{concretePreview.result_fc_kg_cm2} kg/cm²</strong> ({concretePreview.result_fc_mpa} MPa · {concretePreview.result_fc_psi} psi)
+                    </span>
+                    <span>
+                      Alcance: <strong>{concretePreview.result_pct_fc}%</strong> (mín. {concretePreview.required_pct_for_age}%)
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 font-bold ${
+                      concretePreview.pass && !concretePreview.requires_human_review
+                        ? 'text-emerald-700'
+                        : concretePreview.preliminary_verdict === 'OBSERVATION' || concretePreview.preliminary_verdict === 'MANUAL_REVIEW'
+                          ? 'text-amber-700'
+                          : 'text-red-700'
+                    }`}
+                  >
+                    {concretePreview.pass ? (
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <XCircle className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>
+                      {concretePreview.pass
+                        ? 'CUMPLE'
+                        : PRELIMINARY_VERDICT_LABELS[concretePreview.preliminary_verdict]}
+                    </span>
                   </span>
                 </div>
-                <span
-                  className={`inline-flex items-center gap-1 font-bold ${
-                    concretePreview.pass ? 'text-emerald-700' : 'text-red-700'
-                  }`}
-                >
-                  {concretePreview.pass ? (
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <XCircle className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  {concretePreview.pass ? 'CUMPLE' : 'NO CUMPLE (Abrirá RNC)'}
-                </span>
+
+                {concretePreview.requires_human_review && (
+                  <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">
+                        Revisión humana requerida (no rechaza estructura automáticamente)
+                      </p>
+                      {concretePreview.review_reasons.map((reason) => (
+                        <p key={reason}>{reason}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -468,10 +721,20 @@ export function TestsClient({
             onSubmit={submitSoil}
             className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-slate-900">
                 Captura de Compactación en Campo (% GC = PVS_campo / PVSM_lab × 100)
               </h2>
+              <select
+                aria-label="Unidad de densidad"
+                value={densityUnit}
+                onChange={(e) => setDensityUnit(e.target.value as DensityUnit)}
+                className="min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-semibold"
+              >
+                <option value="kg/m3">kg/m³ (Métrico)</option>
+                <option value="g/cm3">g/cm³ (Métrico)</option>
+                <option value="pcf">pcf (Imperial)</option>
+              </select>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -523,12 +786,12 @@ export function TestsClient({
               </div>
               <div>
                 <label htmlFor="s-pvsm" className="block text-xs font-bold uppercase text-slate-700 mb-1">
-                  PVSM Laboratorio Proctor (kg/m³) *
+                  PVSM Laboratorio Proctor ({densityUnit}) *
                 </label>
                 <input
                   id="s-pvsm"
                   type="number"
-                  step="0.1"
+                  step="0.001"
                   required
                   value={pvsmLab}
                   onChange={(e) => setPvsmLab(e.target.value)}
@@ -537,12 +800,12 @@ export function TestsClient({
               </div>
               <div>
                 <label htmlFor="s-pvs" className="block text-xs font-bold uppercase text-slate-700 mb-1">
-                  PVS Seco Campo (kg/m³) *
+                  PVS Seco Campo ({densityUnit}) *
                 </label>
                 <input
                   id="s-pvs"
                   type="number"
-                  step="0.1"
+                  step="0.001"
                   required
                   value={fieldPvs}
                   onChange={(e) => setFieldPvs(e.target.value)}
@@ -565,6 +828,20 @@ export function TestsClient({
                 />
               </div>
               <div>
+                <label htmlFor="s-opt-moist" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                  Humedad Óptima Proctor (%)
+                </label>
+                <input
+                  id="s-opt-moist"
+                  type="number"
+                  step="0.1"
+                  value={optimalMoisture}
+                  onChange={(e) => setOptimalMoisture(e.target.value)}
+                  placeholder="Opcional"
+                  className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div>
                 <label htmlFor="s-moist" className="block text-xs font-bold uppercase text-slate-700 mb-1">
                   Humedad en Campo (%)
                 </label>
@@ -580,18 +857,51 @@ export function TestsClient({
             </div>
 
             {soilPreview && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
-                <span>
-                  Grado de Compactación calculado: <strong>{soilPreview.compactionPct}%</strong> (mín.{' '}
-                  {soilPreview.minCompactionPct}%)
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 font-bold ${
-                    soilPreview.pass ? 'text-emerald-700' : 'text-red-700'
-                  }`}
-                >
-                  {soilPreview.pass ? 'CUMPLE' : 'NO CUMPLE (Abrirá RNC)'}
-                </span>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    <span>
+                      Grado de Compactación calculado: <strong>{soilPreview.compaction_pct}%</strong> (mín.{' '}
+                      {soilPreview.min_compaction_pct}%)
+                    </span>
+                    <span className="text-xs text-slate-600 self-center">
+                      ({soilPreview.field_pvs_g_cm3} g/cm³ · {soilPreview.field_pvs_pcf} pcf)
+                    </span>
+                    {soilPreview.moisture_deviation_pct !== null && (
+                      <span className="text-xs font-semibold text-slate-700 self-center">
+                        Δ Humedad: {soilPreview.moisture_deviation_pct > 0 ? '+' : ''}
+                        {soilPreview.moisture_deviation_pct}%
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 font-bold ${
+                      soilPreview.pass && !soilPreview.requires_human_review
+                        ? 'text-emerald-700'
+                        : soilPreview.preliminary_verdict === 'OBSERVATION' || soilPreview.preliminary_verdict === 'MANUAL_REVIEW'
+                          ? 'text-amber-700'
+                          : 'text-red-700'
+                    }`}
+                  >
+                    {soilPreview.pass
+                      ? 'CUMPLE'
+                      : PRELIMINARY_VERDICT_LABELS[soilPreview.preliminary_verdict]}
+                  </span>
+                </div>
+
+                {soilPreview.requires_human_review && (
+                  <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">
+                        Revisión humana requerida (sugiere apertura de RNC sin rechazo automático)
+                      </p>
+                      {soilPreview.review_reasons.map((reason) => (
+                        <p key={reason}>{reason}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

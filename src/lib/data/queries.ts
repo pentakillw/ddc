@@ -13,6 +13,11 @@ import type {
   SoilTestRecord,
   UserProfile,
 } from '@/lib/domain/types';
+import {
+  CRITERIA_SOURCE_LABEL,
+  type ProjectStandardRecord,
+  type StandardCatalogRecord,
+} from '@/lib/qc-engine';
 
 export interface TenantSubscriptionSummary {
   status: 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled' | 'none';
@@ -575,4 +580,60 @@ export async function verifyCertificatePublic(
     configured: true,
     record: row as PublicCertificateVerification,
   };
+}
+
+export async function getStandardsCatalog(): Promise<StandardCatalogRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('standards_catalog')
+    .select('id, code, region, category, default_unit_system, edition_year, formula_key, is_active')
+    .eq('is_active', true)
+    .order('category', { ascending: true })
+    .order('region', { ascending: true })
+    .order('code', { ascending: true });
+
+  if (error || !data) return [];
+  return data as StandardCatalogRecord[];
+}
+
+export async function getProjectStandards(): Promise<ProjectStandardRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('project_standards')
+    .select(
+      'id, tenant_id, project_id, standard_id, category, region, custom_reference_label, edition_year, unit_system, criteria_source, criteria_json, updated_by, updated_at, standards_catalog(code)'
+    )
+    .order('updated_at', { ascending: false });
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const cat = row.standards_catalog as
+      | { code?: string }
+      | Array<{ code?: string }>
+      | null
+      | undefined;
+    const code = Array.isArray(cat) ? cat[0]?.code : cat?.code;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      project_id: row.project_id,
+      standard_id: row.standard_id,
+      standard_code:
+        code ?? (row.category === 'soil' ? 'CUSTOM-SOIL' : 'CUSTOM-CONCRETE'),
+      category: row.category,
+      region: row.region,
+      custom_reference_label: row.custom_reference_label,
+      edition_year: row.edition_year,
+      unit_system: row.unit_system,
+      criteria_source: row.criteria_source || CRITERIA_SOURCE_LABEL,
+      criteria_json: (row.criteria_json ?? {}) as Record<string, unknown>,
+      updated_by: row.updated_by,
+      updated_at: row.updated_at,
+    };
+  });
 }

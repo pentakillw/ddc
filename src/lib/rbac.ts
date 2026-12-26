@@ -16,6 +16,7 @@ export const RBAC_ACTIONS = [
   { key: 'create', label: 'Crear' },
   { key: 'update', label: 'Editar' },
   { key: 'approve', label: 'Aprobar' },
+  { key: 'issue', label: 'Emitir' },
   { key: 'manage', label: 'Administrar' },
 ] as const;
 
@@ -92,6 +93,7 @@ export function getLegacyRolePermissions(role: UserRole): PermissionKey[] {
       'certificates:create',
       'certificates:update',
       'certificates:approve',
+      'certificates:issue',
       'projects:read',
       'projects:create',
       'projects:update',

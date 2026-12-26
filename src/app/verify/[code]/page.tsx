@@ -224,6 +224,27 @@ export default async function PublicVerifyPage({
                     {record.sha256_hash}
                   </p>
                 </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1">
+                  <p className="font-bold text-slate-900">
+                    Criterios de cálculo:{' '}
+                    {String(
+                      (record.canonical_payload?.criteria_source as string | undefined) ||
+                        'Configurado por la organización'
+                    )}
+                    {(() => {
+                      const snap = record.canonical_payload?.rules_snapshot as
+                        | { standard_code?: string; edition_year?: number | null; region?: string }
+                        | undefined;
+                      if (!snap?.standard_code) return '';
+                      return ` · Ref: ${snap.standard_code}${snap.edition_year ? ` (${snap.edition_year})` : ''}${snap.region ? ` · ${snap.region}` : ''}`;
+                    })()}
+                  </p>
+                  <p className="text-slate-600">
+                    DDC ejecuta cálculos paramétricos con los criterios definidos por el cliente y
+                    no reemplaza ni redistribuye normas vigentes.
+                  </p>
+                </div>
               </>
             )}
           </section>

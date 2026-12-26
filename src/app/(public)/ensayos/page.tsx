@@ -184,6 +184,59 @@ export default function EnsayosPage() {
         </div>
       </section>
 
+      {/* CONFIGURABLE CRITERIA SECTION */}
+      <section className="border-b border-white/10 bg-[#12151c] py-16 sm:py-24">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <EditorialReveal>
+            <span className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-amber-400">
+              CRITERIOS CONFIGURADOS POR LA ORGANIZACIÓN
+            </span>
+            <h2 className="mt-3 max-w-3xl font-display text-3xl font-bold text-white">
+              Criterios configurables según la norma de tu obra
+            </h2>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
+              Cada obra hereda su referencia de contrato (<code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-amber-300">MX</code>,{' '}
+              <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-amber-300">US</code> o{' '}
+              <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-amber-300">BOTH</code>),
+              conversión automática entre unidades métricas e imperiales y congelación de snapshot inmutable al guardar y certificar.
+            </p>
+          </EditorialReveal>
+
+          <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+            <div className="rounded-xl border border-white/10 bg-[#18181b] p-5">
+              <p className="font-mono text-xs font-bold uppercase text-amber-400">Compatibilidad MX / US</p>
+              <p className="mt-2 text-sm font-semibold text-white">Metadatos de referencia por obra</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                Registra el código de referencia, año de edición y parámetros numéricos definidos por
+                tu contrato de obra, siempre etiquetados como Configurado por la organización.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#18181b] p-5">
+              <p className="font-mono text-xs font-bold uppercase text-amber-400">Unidades Métricas e Imperiales</p>
+              <p className="mt-2 text-sm font-semibold text-white">Conversión determinista en vivo</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                Soporte nativo para kN, kgf, cm, mm, kg/cm², MPa, g/cm³ y lbf, kip, in, psi, pcf con
+                verificación autoritativa en servidor antes de persistir.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#18181b] p-5">
+              <p className="font-mono text-xs font-bold uppercase text-amber-400">Seguridad Operativa</p>
+              <p className="mt-2 text-sm font-semibold text-white">Revisión humana sin automatización ciega</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                Las desviaciones de umbral o inconsistencias geométricas activan revisión humana y
+                sugieren RNC, sin rechazar ni cerrar estructuras sin un rol autorizado.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 rounded-xl border border-amber-500/25 bg-[#0f1115] px-5 py-4 text-xs leading-relaxed text-zinc-300">
+            <strong className="text-amber-300">Aviso normativo:</strong> DDC ejecuta cálculos
+            paramétricos con los criterios definidos por el cliente y no reemplaza ni redistribuye
+            normas vigentes.
+          </div>
+        </div>
+      </section>
+
       {/* SAMPLING CYCLE */}
       <section className="py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

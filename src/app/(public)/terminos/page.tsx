@@ -185,6 +185,30 @@ export default async function TerminosPage() {
           </p>
         </section>
 
+        <section className="space-y-3 rounded-xl border border-amber-500/25 bg-[#141821] p-5">
+          <h2 className="font-display text-xl font-bold text-white">
+            6. Motor Paramétrico de Cálculo y Responsabilidad Normativa
+          </h2>
+          <p>
+            DDC trata los códigos normativos (por ejemplo referencias regionales <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">MX</code>,{' '}
+            <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">US</code> o{' '}
+            <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs">BOTH</code>) exclusivamente
+            como metadatos de identificación combinados con parámetros numéricos definidos bajo la
+            etiqueta <strong className="text-amber-300">Configurado por la organización</strong>.
+          </p>
+          <p className="font-medium text-white">
+            DDC ejecuta cálculos paramétricos con los criterios definidos por el cliente y no
+            reemplaza ni redistribuye normas vigentes.
+          </p>
+          <p>
+            Cada organización y su Responsable Técnico son los únicos responsables de adquirir,
+            consultar y verificar la vigencia contractual de las normas aplicables a su obra, así
+            como de validar cualquier resultado marcado para revisión humana antes de emitir un
+            dictamen o certificado. Editar criterios de proyecto solo aplica a ensayos futuros y
+            nunca recalcula retroactivamente certificados sellados con SHA-256.
+          </p>
+        </section>
+
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#141821] p-5">
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-5 w-5 text-amber-400 shrink-0" aria-hidden="true" />

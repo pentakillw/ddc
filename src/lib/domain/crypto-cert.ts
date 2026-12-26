@@ -19,6 +19,10 @@ export interface CanonicalCertificatePayload {
   sampled_at: string;
   verdict: 'approved' | 'approved_with_observations' | 'rejected';
   results: Array<Record<string, unknown>>;
+  rules_snapshot?: Record<string, unknown>;
+  computed_values?: Record<string, unknown>;
+  criteria_source?: string;
+  legal_notice?: string;
   issued_by_name: string;
   issued_at: string;
 }
@@ -108,6 +112,9 @@ export interface CertificatePdfInput {
   sha256Hash: string;
   verifyUrl: string;
   resultsSummary: Array<{ label: string; value: string; status: string }>;
+  standardReference?: string | null;
+  criteriaSource?: string | null;
+  legalDisclaimer?: string | null;
 }
 
 function sanitizeWinAnsi(value: string): string {
@@ -221,6 +228,10 @@ export async function generateCertificatePdfBytes(
   drawField('Folio de Muestreo:', input.sampleFolio);
   drawField('Tipo de Control:', input.sampleType);
   drawField('Dictamen Tecnico:', input.verdictLabel);
+  drawField('Criterios de Calculo:', input.criteriaSource || 'Configurado por la organizacion');
+  if (input.standardReference) {
+    drawField('Referencia Normativa:', input.standardReference);
+  }
   drawField('Responsable Tecnico:', input.issuedByName);
   drawField('Fecha de Emision (UTC):', input.issuedAtIso);
 
@@ -259,6 +270,18 @@ export async function generateCertificatePdfBytes(
     page.drawText(sanitizeWinAnsi(row.status).slice(0, 18), { x: 445, y, size: 9, font: fontBold, color: rgb(0.12, 0.12, 0.14) });
     y -= 18;
   }
+
+  // Legal disclaimer above cryptographic footer
+  const disclaimerText =
+    input.legalDisclaimer ||
+    'DDC ejecuta calculos parametricos con los criterios definidos por el cliente y no reemplaza ni redistribuye normas vigentes.';
+  page.drawText(sanitizeWinAnsi(disclaimerText).slice(0, 118), {
+    x: 40,
+    y: 168,
+    size: 7.2,
+    font: fontRegular,
+    color: rgb(0.38, 0.4, 0.44),
+  });
 
   // Cryptographic verification footer box
   const footerY = 48;

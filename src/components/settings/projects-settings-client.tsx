@@ -1,10 +1,32 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Building2, MapPin, Users, Plus } from 'lucide-react';
+import {
+  Building2,
+  MapPin,
+  Users,
+  Plus,
+  SlidersHorizontal,
+  CheckSquare,
+  ShieldAlert,
+  Save,
+} from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ROLE_LABELS } from '@/lib/domain/qc-calculations';
+import {
+  CRITERIA_SOURCE_LABEL,
+  LEGAL_DISCLAIMER_TEXT,
+  kgCm2ToMpa,
+  kgCm2ToPsi,
+  kgM3ToPcf,
+  resolveConcreteCriteria,
+  resolveSoilCriteria,
+  type ProjectStandardRecord,
+  type StandardCatalogRecord,
+  type StandardRegion,
+  type UnitSystem,
+} from '@/lib/qc-engine';
 import type {
   ProjectFrontRecord,
   ProjectRecord,
@@ -15,16 +37,21 @@ interface ProjectsSettingsClientProps {
   initialProjects: ProjectRecord[];
   initialFronts: ProjectFrontRecord[];
   profiles: UserProfile[];
+  standardsCatalog?: StandardCatalogRecord[];
+  initialProjectStandards?: ProjectStandardRecord[];
 }
 
 export function ProjectsSettingsClient({
   initialProjects,
   initialFronts,
   profiles,
+  standardsCatalog = [],
+  initialProjectStandards = [],
 }: ProjectsSettingsClientProps) {
   const router = useRouter();
   const [projects, setProjects] = useState(initialProjects);
   const [fronts, setFronts] = useState(initialFronts);
+  const [projectStandards, setProjectStandards] = useState(initialProjectStandards);
 
   useEffect(() => {
     setProjects(initialProjects);
@@ -33,7 +60,13 @@ export function ProjectsSettingsClient({
   useEffect(() => {
     setFronts(initialFronts);
   }, [initialFronts]);
+
+  useEffect(() => {
+    setProjectStandards(initialProjectStandards);
+  }, [initialProjectStandards]);
+
   const [submitting, setSubmitting] = useState(false);
+  const [savingCriteria, setSavingCriteria] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
   // Project form
@@ -50,6 +83,155 @@ export function ProjectsSettingsClient({
   const [fName, setFName] = useState('');
   const [fSector, setFSector] = useState('');
   const [fResponsible, setFResponsible] = useState('');
+
+  // Project Standards Criteria form
+  const [cProjectId, setCProjectId] = useState(initialProjects[0]?.id ?? '');
+  const [cCategory, setCCategory] = useState<'concrete' | 'soil'>('concrete');
+  const [cStandardId, setCStandardId] = useState('');
+  const [cRegion, setCRegion] = useState<StandardRegion>('MX');
+  const [cUnitSystem, setCUnitSystem] = useState<UnitSystem>('metric');
+  const [cEditionYear, setCEditionYear] = useState('');
+  const [cCustomLabel, setCCustomLabel] = useState('');
+
+  // Concrete numeric criteria
+  const [cTargetFc, setCTargetFc] = useState('250');
+  const [cNominalDiam, setCNominalDiam] = useState('15');
+  const [cPct7, setCPct7] = useState('70');
+  const [cPct14, setCPct14] = useState('85');
+  const [cPct28, setCPct28] = useState('100');
+
+  // Soil numeric criteria
+  const [sMinCompaction, setSMinCompaction] = useState('95');
+  const [sGammaDMax, setSGammaDMax] = useState('1950');
+  const [sOptMoisture, setSOptMoisture] = useState('');
+  const [sMoistTol, setSMoistTol] = useState('2');
+
+  const filteredCatalog = useMemo(
+    () => standardsCatalog.filter((s) => s.category === cCategory),
+    [standardsCatalog, cCategory]
+  );
+
+  // Load existing criteria when project or category changes
+  useEffect(() => {
+    if (!cProjectId) return;
+    const existing = projectStandards.find(
+      (ps) => ps.project_id === cProjectId && ps.category === cCategory
+    );
+    const proj = projects.find((p) => p.id === cProjectId);
+
+    if (existing) {
+      setCStandardId(existing.standard_id ?? '');
+      setCRegion(existing.region);
+      setCUnitSystem(existing.unit_system);
+      setCEditionYear(existing.edition_year ? String(existing.edition_year) : '');
+      setCCustomLabel(existing.custom_reference_label ?? '');
+      if (cCategory === 'concrete') {
+        const cc = resolveConcreteCriteria(existing.criteria_json);
+        setCTargetFc(String(cc.target_fc_kg_cm2));
+        setCNominalDiam(String(cc.nominal_diameter_cm));
+        setCPct7(String(cc.age_thresholds_pct['7'] ?? 70));
+        setCPct14(String(cc.age_thresholds_pct['14'] ?? 85));
+        setCPct28(String(cc.age_thresholds_pct['28'] ?? 100));
+      } else {
+        const sc = resolveSoilCriteria(existing.criteria_json);
+        setSMinCompaction(String(sc.min_compaction_pct));
+        setSGammaDMax(String(sc.gamma_d_max_kg_m3));
+        setSOptMoisture(sc.optimal_moisture_pct !== null ? String(sc.optimal_moisture_pct) : '');
+        setSMoistTol(String(sc.moisture_tolerance_pct));
+      }
+    } else {
+      setCStandardId('');
+      setCRegion('MX');
+      setCUnitSystem('metric');
+      setCEditionYear('');
+      setCCustomLabel('');
+      setCTargetFc(String(proj?.target_fc_kg_cm2 ?? 250));
+      setCNominalDiam('15');
+      setCPct7('70');
+      setCPct14('85');
+      setCPct28('100');
+      setSMinCompaction(String(proj?.min_compaction_pct ?? 95));
+      setSGammaDMax('1950');
+      setSOptMoisture('');
+      setSMoistTol('2');
+    }
+  }, [cProjectId, cCategory, projectStandards, projects]);
+
+  function handleSelectCatalogStandard(standardId: string) {
+    setCStandardId(standardId);
+    const match = standardsCatalog.find((s) => s.id === standardId);
+    if (match) {
+      setCRegion(match.region);
+      setCUnitSystem(match.default_unit_system);
+      setCEditionYear(match.edition_year ? String(match.edition_year) : '');
+    }
+  }
+
+  async function handleSaveProjectStandard(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cProjectId) return;
+    setSavingCriteria(true);
+    setFeedback(null);
+
+    const criteriaJson =
+      cCategory === 'concrete'
+        ? {
+            target_fc_kg_cm2: Number(cTargetFc),
+            geometry: 'cylinder',
+            nominal_diameter_cm: Number(cNominalDiam),
+            age_thresholds_pct: {
+              '3': 50,
+              '7': Number(cPct7),
+              '14': Number(cPct14),
+              '28': Number(cPct28),
+              '56': Number(cPct28),
+            },
+          }
+        : {
+            min_compaction_pct: Number(sMinCompaction),
+            gamma_d_max_kg_m3: Number(sGammaDMax),
+            optimal_moisture_pct: sOptMoisture ? Number(sOptMoisture) : null,
+            moisture_tolerance_pct: Number(sMoistTol),
+          };
+
+    try {
+      const res = await fetch(`/api/projects/${cProjectId}/standards`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: cCategory,
+          standard_id: cStandardId || null,
+          region: cRegion,
+          unit_system: cUnitSystem,
+          edition_year: cEditionYear ? Number(cEditionYear) : null,
+          custom_reference_label: cCustomLabel.trim() || null,
+          criteria_json: criteriaJson,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', message: json.error || 'Error al guardar criterios.' });
+      } else {
+        setProjectStandards((prev) => [
+          json.data,
+          ...prev.filter(
+            (item) => !(item.project_id === cProjectId && item.category === cCategory)
+          ),
+        ]);
+        setFeedback({
+          type: 'success',
+          message:
+            json.notice ||
+            'Criterios guardados (Configurado por la organización). Los certificados ya emitidos no se recalculan.',
+        });
+        router.refresh();
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'Error de red al guardar criterios del proyecto.' });
+    } finally {
+      setSavingCriteria(false);
+    }
+  }
 
   async function handleCreateProject(e: React.FormEvent) {
     e.preventDefault();
@@ -75,6 +257,7 @@ export function ProjectsSettingsClient({
       } else {
         setProjects((prev) => [json.data, ...prev]);
         setFProjectId(json.data.id);
+        setCProjectId(json.data.id);
         setPCode('');
         setPClient('');
         setPName('');
@@ -125,6 +308,9 @@ export function ProjectsSettingsClient({
     }
   }
 
+  const targetFcNum = Number(cTargetFc) || 250;
+  const gammaNum = Number(sGammaDMax) || 1950;
+
   return (
     <div className="space-y-8">
       <div>
@@ -132,9 +318,65 @@ export function ProjectsSettingsClient({
           MÓDULO M1 · CONFIGURACIÓN MULTI-TENANT
         </p>
         <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
-          Proyectos, Frentes de Obra y Roles
+          Proyectos, Frentes de Obra y Criterios Paramétricos
         </h1>
       </div>
+
+      {/* Onboarding Checklist Panel */}
+      <section
+        aria-label="Guía de configuración de proyecto"
+        className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50/80 to-white p-5 shadow-sm space-y-4"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <CheckSquare className="h-5 w-5 shrink-0 text-orange-600 mt-0.5" aria-hidden="true" />
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                ¿Qué necesitas para configurar tu proyecto?
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Prepara estos 4 datos de tu contrato de obra para que los ensayos hereden tus
+                criterios automáticamente (<strong className="text-slate-800">{CRITERIA_SOURCE_LABEL}</strong>).
+              </p>
+            </div>
+          </div>
+          <a
+            href="#criterios-proyecto"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>Editar criterios del proyecto</span>
+          </a>
+        </div>
+
+        <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <li className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-slate-900">1. Región y unidades</p>
+            <p className="mt-1 text-slate-600">
+              Elige referencia <code className="font-mono">MX</code>, <code className="font-mono">US</code> o{' '}
+              <code className="font-mono">BOTH</code> y sistema Métrico o Imperial.
+            </p>
+          </li>
+          <li className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-slate-900">2. Código y edición de contrato</p>
+            <p className="mt-1 text-slate-600">
+              Selecciona el código de referencia ligera, año de edición y etiqueta contractual.
+            </p>
+          </li>
+          <li className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-slate-900">3. Parámetros de concreto</p>
+            <p className="mt-1 text-slate-600">
+              Define f&apos;c de diseño, diámetro nominal del espécimen y umbrales por edad (7, 14, 28 d).
+            </p>
+          </li>
+          <li className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-slate-900">4. Parámetros de terracerías</p>
+            <p className="mt-1 text-slate-600">
+              Captura % GC mínimo, PVSM (<code className="font-mono">gamma_d_max</code>), humedad óptima y tolerancia.
+            </p>
+          </li>
+        </ol>
+      </section>
 
       {feedback && (
         <div
@@ -333,6 +575,315 @@ export function ProjectsSettingsClient({
         </form>
       </div>
 
+      {/* Parametric Project Standards Editor */}
+      <section
+        id="criterios-proyecto"
+        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-5 scroll-mt-20"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <SlidersHorizontal className="h-5 w-5 text-orange-600 mt-0.5 shrink-0" aria-hidden="true" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                Criterios Paramétricos del Proyecto
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Metadatos de referencia normativa combinados con tus parámetros numéricos de contrato.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900">
+            {CRITERIA_SOURCE_LABEL}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveProjectStandard} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label htmlFor="cs-project" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Proyecto *
+              </label>
+              <select
+                id="cs-project"
+                required
+                value={cProjectId}
+                onChange={(e) => setCProjectId(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="">Selecciona un proyecto</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="cs-category" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Familia de Ensayo *
+              </label>
+              <select
+                id="cs-category"
+                value={cCategory}
+                onChange={(e) => setCCategory(e.target.value as 'concrete' | 'soil')}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="concrete">Concreto Hidráulico</option>
+                <option value="soil">Terracerías y Suelos</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="cs-standard" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Código de Referencia (Catálogo)
+              </label>
+              <select
+                id="cs-standard"
+                value={cStandardId}
+                onChange={(e) => handleSelectCatalogStandard(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="">Personalizado por contrato</option>
+                {filteredCatalog.map((std) => (
+                  <option key={std.id} value={std.id}>
+                    {std.code} ({std.region}{std.edition_year ? ` · ${std.edition_year}` : ''})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="cs-region" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Región de Referencia
+              </label>
+              <select
+                id="cs-region"
+                value={cRegion}
+                onChange={(e) => setCRegion(e.target.value as StandardRegion)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="MX">MX (México)</option>
+                <option value="US">US (Estados Unidos)</option>
+                <option value="BOTH">BOTH (Binacional MX / US)</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="cs-units" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Sistema de Unidades
+              </label>
+              <select
+                id="cs-units"
+                value={cUnitSystem}
+                onChange={(e) => setCUnitSystem(e.target.value as UnitSystem)}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="metric">Métrico (kN, cm, kg/cm², MPa, kg/m³)</option>
+                <option value="imperial">Imperial (lbf, kip, in, psi, pcf)</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="cs-edition" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Año de Edición (Metadato)
+              </label>
+              <input
+                id="cs-edition"
+                type="number"
+                min={1950}
+                max={2100}
+                value={cEditionYear}
+                onChange={(e) => setCEditionYear(e.target.value)}
+                placeholder="Ej. 2021"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label htmlFor="cs-label" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                Etiqueta de Contrato / Especificación Particular
+              </label>
+              <input
+                id="cs-label"
+                value={cCustomLabel}
+                onChange={(e) => setCCustomLabel(e.target.value)}
+                placeholder="Ej. Especificación Técnica Contrato Obra Civil — Cláusula 4.2"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          {/* Numeric Parameters by Category */}
+          {cCategory === 'concrete' ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Parámetros Numéricos de Concreto ({CRITERIA_SOURCE_LABEL})
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                  <label htmlFor="cc-fc" className="block text-xs font-semibold text-slate-700 mb-1">
+                    f&apos;c Diseño (kg/cm²)
+                  </label>
+                  <input
+                    id="cc-fc"
+                    type="number"
+                    step="1"
+                    required
+                    value={cTargetFc}
+                    onChange={(e) => setCTargetFc(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                  <p className="mt-1 font-mono text-[11px] text-slate-500">
+                    ≈ {kgCm2ToMpa(targetFcNum)} MPa · {kgCm2ToPsi(targetFcNum)} psi
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="cc-diam" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Diámetro Nominal (cm)
+                  </label>
+                  <input
+                    id="cc-diam"
+                    type="number"
+                    step="0.1"
+                    required
+                    value={cNominalDiam}
+                    onChange={(e) => setCNominalDiam(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cc-7" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Umbral 7 días (%)
+                  </label>
+                  <input
+                    id="cc-7"
+                    type="number"
+                    step="1"
+                    required
+                    value={cPct7}
+                    onChange={(e) => setCPct7(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cc-14" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Umbral 14 días (%)
+                  </label>
+                  <input
+                    id="cc-14"
+                    type="number"
+                    step="1"
+                    required
+                    value={cPct14}
+                    onChange={(e) => setCPct14(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cc-28" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Umbral 28 días (%)
+                  </label>
+                  <input
+                    id="cc-28"
+                    type="number"
+                    step="1"
+                    required
+                    value={cPct28}
+                    onChange={(e) => setCPct28(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Parámetros Numéricos de Terracerías ({CRITERIA_SOURCE_LABEL})
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label htmlFor="sc-gc" className="block text-xs font-semibold text-slate-700 mb-1">
+                    % GC Mínimo
+                  </label>
+                  <input
+                    id="sc-gc"
+                    type="number"
+                    step="0.5"
+                    required
+                    value={sMinCompaction}
+                    onChange={(e) => setSMinCompaction(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sc-gamma" className="block text-xs font-semibold text-slate-700 mb-1">
+                    PVSM / gamma_d_max (kg/m³)
+                  </label>
+                  <input
+                    id="sc-gamma"
+                    type="number"
+                    step="1"
+                    required
+                    value={sGammaDMax}
+                    onChange={(e) => setSGammaDMax(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                  <p className="mt-1 font-mono text-[11px] text-slate-500">
+                    ≈ {kgM3ToPcf(gammaNum)} pcf
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="sc-opt" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Humedad Óptima (%)
+                  </label>
+                  <input
+                    id="sc-opt"
+                    type="number"
+                    step="0.1"
+                    value={sOptMoisture}
+                    onChange={(e) => setSOptMoisture(e.target.value)}
+                    placeholder="Opcional"
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sc-tol" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Tolerancia Humedad (±%)
+                  </label>
+                  <input
+                    id="sc-tol"
+                    type="number"
+                    step="0.1"
+                    value={sMoistTol}
+                    onChange={(e) => setSMoistTol(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 text-xs text-slate-600 max-w-2xl">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" aria-hidden="true" />
+              <p>
+                {LEGAL_DISCLAIMER_TEXT} Editar estos criterios nunca recalcula retroactivamente
+                certificados ya sellados con SHA-256 + QR.
+              </p>
+            </div>
+            <button
+              type="submit"
+              disabled={savingCriteria || !cProjectId}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{savingCriteria ? 'Guardando...' : 'Guardar Criterios'}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
       {/* Registered Projects & Users */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
@@ -349,6 +900,7 @@ export function ProjectsSettingsClient({
             <div className="space-y-2.5">
               {projects.map((p) => {
                 const projectFronts = fronts.filter((f) => f.project_id === p.id);
+                const pStandards = projectStandards.filter((ps) => ps.project_id === p.id);
                 return (
                   <div key={p.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2">
                     <div>
@@ -359,6 +911,20 @@ export function ProjectsSettingsClient({
                         Cliente: {p.client_name} · {p.location} · f&apos;c {p.target_fc_kg_cm2} kg/cm² · GC ≥{p.min_compaction_pct}%
                       </p>
                     </div>
+                    {pStandards.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {pStandards.map((ps) => (
+                          <span
+                            key={ps.id}
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-950"
+                          >
+                            <span className="font-mono font-bold">{ps.standard_code}</span>
+                            <span>· {ps.region}</span>
+                            <span>· {ps.unit_system === 'imperial' ? 'Imperial' : 'Métrico'}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {projectFronts.length > 0 && (
                       <div className="border-t border-slate-200 pt-2">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">

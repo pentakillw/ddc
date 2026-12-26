@@ -5,6 +5,8 @@
 2. `202612250002_ddc_rls_and_immutability.sql`: Security helper functions, `ENABLE ROW LEVEL SECURITY` on all 10 tables, strict tenant + RBAC policies, post-certification immutability triggers, and public read-only verification RPC (`verify_certificate_by_token`).
 3. `202612250003_ddc_support_system.sql`: Controlled support system tables (`support_schedules`, `support_tickets`, `support_messages`, `support_public_leads`), strict tenant RLS policies (with deny-all client RLS on `support_public_leads`), and private Storage bucket `support-attachments` with tenant-folder RLS.
 4. `202612250004_ddc_saas_commercial_rbac_admin.sql`: Legal consent tracking (`user_consents`), dynamic multi-tenant RBAC (`permissions`, `roles`, `role_permissions`, `tenant_members` with last-owner protection triggers and `has_permission`), commercial catalog and billing (`plans`, `subscriptions`), contact leads (`contact_requests`), organization status/suspension columns, and isolated platform administration (`platform_admins`, `platform_audit_logs`).
+5. `202612250005_ddc_platform_admin_full.sql` & `202612250006_ddc_crm_csm_fiscal.sql`: Platform admin operational modules, CRM/CSM, legal docs, and fiscal configuration.
+6. `202612260007_ddc_parametric_standards_engine.sql`: Lightweight metadata `standards_catalog`, tenant-scoped `project_standards`, immutable `rules_snapshot`/`computed_values`/`preliminary_verdict`/`requires_human_review` columns on `concrete_specimens`, `soil_tests`, `samples`, `certificates`, unified `material_tests` view (`security_invoker = true`), and strict tenant RLS + RBAC policies (`projects:manage`, `tests:create`, `tests:approve`, `certificates:issue`).
 
 ## Applying Migrations
 - With Supabase CLI: `supabase db push`
@@ -29,6 +31,39 @@ ORDER BY tablename, cmd;
 > **Warning**: Never run destructive rollbacks in production without taking a point-in-time backup (`pg_dump` / Supabase PITR).
 
 ```sql
+-- Rollback 0007 (Parametric Standards Engine & Immutable Snapshots)
+DROP VIEW IF EXISTS public.material_tests;
+DROP TABLE IF EXISTS public.project_standards CASCADE;
+DROP TABLE IF EXISTS public.standards_catalog CASCADE;
+ALTER TABLE public.certificates
+  DROP COLUMN IF EXISTS criteria_source,
+  DROP COLUMN IF EXISTS computed_values,
+  DROP COLUMN IF EXISTS rules_snapshot;
+ALTER TABLE public.samples
+  DROP COLUMN IF EXISTS requires_human_review,
+  DROP COLUMN IF EXISTS preliminary_verdict,
+  DROP COLUMN IF EXISTS computed_values,
+  DROP COLUMN IF EXISTS rules_snapshot,
+  DROP COLUMN IF EXISTS unit_system,
+  DROP COLUMN IF EXISTS edition_year,
+  DROP COLUMN IF EXISTS standard_code;
+ALTER TABLE public.soil_tests
+  DROP COLUMN IF EXISTS requires_human_review,
+  DROP COLUMN IF EXISTS preliminary_verdict,
+  DROP COLUMN IF EXISTS computed_values,
+  DROP COLUMN IF EXISTS rules_snapshot,
+  DROP COLUMN IF EXISTS unit_system,
+  DROP COLUMN IF EXISTS edition_year,
+  DROP COLUMN IF EXISTS standard_code;
+ALTER TABLE public.concrete_specimens
+  DROP COLUMN IF EXISTS requires_human_review,
+  DROP COLUMN IF EXISTS preliminary_verdict,
+  DROP COLUMN IF EXISTS computed_values,
+  DROP COLUMN IF EXISTS rules_snapshot,
+  DROP COLUMN IF EXISTS unit_system,
+  DROP COLUMN IF EXISTS edition_year,
+  DROP COLUMN IF EXISTS standard_code;
+
 -- Rollback 0004 (Commercial, RBAC, Legal Consents, Platform Admin)
 DROP FUNCTION IF EXISTS public.has_permission(TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.is_platform_admin();

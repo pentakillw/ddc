@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireTenantUser } from '@/lib/supabase/api-auth';
-import { calculateSoilCompaction } from '@/lib/domain/qc-calculations';
+import { requireTenantPermission } from '@/lib/rbac-server';
+import {
+  buildImmutableRulesSnapshot,
+  evaluateSoilTest,
+  resolveSoilCriteria,
+  type ProjectStandardRecord,
+  type SoilCriteriaConfig,
+} from '@/lib/qc-engine';
 
 const soilTestSchema = z.object({
   sample_id: z.string().uuid(),
@@ -9,16 +15,17 @@ const soilTestSchema = z.object({
   station_chainage: z.string().trim().max(80).optional().nullable(),
   proctor_ref_code: z.string().trim().max(80).optional().nullable(),
   pvsm_lab_kg_m3: z.coerce.number().positive(),
-  optimal_moisture_pct: z.coerce.number().min(0).max(100).optional().nullable(),
   field_pvs_kg_m3: z.coerce.number().positive(),
+  density_unit: z.enum(['kg/m3', 'g/cm3', 'pcf']).optional().default('kg/m3'),
+  optimal_moisture_pct: z.coerce.number().min(0).max(100).optional().nullable(),
   field_moisture_pct: z.coerce.number().min(0).max(100).optional().nullable(),
   min_compaction_pct: z.coerce.number().positive().max(100).default(95),
   notes: z.string().trim().max(500).optional().nullable(),
-  auto_open_rnc_on_fail: z.boolean().optional().default(true),
+  auto_open_rnc_on_fail: z.boolean().optional().default(false),
 });
 
 export async function POST(request: Request) {
-  const auth = await requireTenantUser(['admin', 'field_tech', 'lab_tech', 'technical_manager']);
+  const auth = await requireTenantPermission('tests', 'create');
   if ('error' in auth) return auth.error;
 
   const body = await request.json().catch(() => null);
@@ -49,41 +56,108 @@ export async function POST(request: Request) {
     );
   }
 
-  const calc = calculateSoilCompaction({
-    pvsmLabKgM3: input.pvsm_lab_kg_m3,
-    fieldPvsKgM3: input.field_pvs_kg_m3,
+  // Load organization-configured project standard for soil
+  let activeProjectStandard: Partial<ProjectStandardRecord> | null = null;
+  const { data: psRow, error: psError } = await supabase
+    .from('project_standards')
+    .select(
+      'id, tenant_id, project_id, standard_id, category, region, custom_reference_label, edition_year, unit_system, criteria_source, criteria_json, standards_catalog(code)'
+    )
+    .eq('project_id', sample.project_id)
+    .eq('category', 'soil')
+    .maybeSingle();
+
+  if (!psError && psRow) {
+    const cat = psRow.standards_catalog as
+      | { code?: string }
+      | Array<{ code?: string }>
+      | null
+      | undefined;
+    activeProjectStandard = {
+      ...psRow,
+      standard_code: (Array.isArray(cat) ? cat[0]?.code : cat?.code) ?? 'CUSTOM-SOIL',
+      criteria_json: (psRow.criteria_json ?? {}) as Record<string, unknown>,
+    };
+  }
+
+  const resolvedCriteria = resolveSoilCriteria(
+    activeProjectStandard?.criteria_json as Partial<SoilCriteriaConfig> | undefined
+  );
+
+  const computed = evaluateSoilTest({
+    gammaDMaxValue: input.pvsm_lab_kg_m3,
+    fieldPvsValue: input.field_pvs_kg_m3,
+    densityUnit: input.density_unit,
     minCompactionPct: input.min_compaction_pct,
+    optimalMoisturePct: input.optimal_moisture_pct ?? resolvedCriteria.optimal_moisture_pct,
+    fieldMoisturePct: input.field_moisture_pct ?? null,
+    criteria: resolvedCriteria,
   });
 
   const nowIso = new Date().toISOString();
-  const { data: soilTest, error } = await supabase
+  const rulesSnapshot = buildImmutableRulesSnapshot({
+    projectStandard: activeProjectStandard,
+    category: 'soil',
+    criteria: {
+      ...resolvedCriteria,
+      min_compaction_pct: computed.min_compaction_pct,
+      gamma_d_max_kg_m3: computed.gamma_d_max_kg_m3,
+      optimal_moisture_pct: computed.optimal_moisture_pct,
+    },
+    frozenAtIso: nowIso,
+  });
+
+  const basePayload = {
+    tenant_id: profile.tenant_id,
+    sample_id: input.sample_id,
+    layer_name: input.layer_name,
+    station_chainage: input.station_chainage || null,
+    proctor_ref_code: input.proctor_ref_code || null,
+    pvsm_lab_kg_m3: computed.gamma_d_max_kg_m3,
+    optimal_moisture_pct: computed.optimal_moisture_pct,
+    field_pvs_kg_m3: computed.field_pvs_kg_m3,
+    field_moisture_pct: computed.field_moisture_pct,
+    min_compaction_pct: computed.min_compaction_pct,
+    compaction_pct: computed.compaction_pct,
+    pass: computed.pass,
+    tested_at: nowIso,
+    tested_by: profile.id,
+    notes: input.notes || null,
+  };
+
+  const extendedPayload = {
+    ...basePayload,
+    standard_code: rulesSnapshot.standard_code,
+    edition_year: rulesSnapshot.edition_year,
+    unit_system: rulesSnapshot.unit_system,
+    rules_snapshot: rulesSnapshot,
+    computed_values: computed,
+    preliminary_verdict: computed.preliminary_verdict,
+    requires_human_review: computed.requires_human_review,
+  };
+
+  let { data: soilTest, error } = await supabase
     .from('soil_tests')
-    .insert({
-      tenant_id: profile.tenant_id,
-      sample_id: input.sample_id,
-      layer_name: input.layer_name,
-      station_chainage: input.station_chainage || null,
-      proctor_ref_code: input.proctor_ref_code || null,
-      pvsm_lab_kg_m3: input.pvsm_lab_kg_m3,
-      optimal_moisture_pct: input.optimal_moisture_pct ?? null,
-      field_pvs_kg_m3: input.field_pvs_kg_m3,
-      field_moisture_pct: input.field_moisture_pct ?? null,
-      min_compaction_pct: calc.minCompactionPct,
-      compaction_pct: calc.compactionPct,
-      pass: calc.pass,
-      tested_at: nowIso,
-      tested_by: profile.id,
-      notes: input.notes || null,
-    })
+    .insert(extendedPayload)
     .select()
     .single();
+
+  if (error && /column .* does not exist/i.test(error.message)) {
+    const fallback = await supabase
+      .from('soil_tests')
+      .insert(basePayload)
+      .select()
+      .single();
+    soilTest = fallback.data;
+    error = fallback.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 
   let autoRnc = null;
-  if (!calc.pass && input.auto_open_rnc_on_fail) {
+  if (!computed.pass && input.auto_open_rnc_on_fail) {
     const rncCode = `RNC-${nowIso.slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const { data: createdRnc } = await supabase
       .from('non_conformities')
@@ -93,8 +167,8 @@ export async function POST(request: Request) {
         front_id: sample.front_id,
         sample_id: sample.id,
         code: rncCode,
-        title: `Compactación deficiente en ${input.layer_name}`,
-        description: `Grado de compactación medido: ${calc.compactionPct}% (mínimo requerido: ${calc.minCompactionPct}%). PVSM lab: ${input.pvsm_lab_kg_m3} kg/m³, PVS campo: ${input.field_pvs_kg_m3} kg/m³.`,
+        title: `Compactación por debajo de criterio en ${input.layer_name}`,
+        description: `Grado de compactación medido: ${computed.compaction_pct}% (mínimo configurado: ${computed.min_compaction_pct}%). PVSM lab: ${computed.gamma_d_max_kg_m3} kg/m³ (${computed.gamma_d_max_pcf} pcf), PVS campo: ${computed.field_pvs_kg_m3} kg/m³. Requiere revisión humana.`,
         severity: 'high',
         status: 'open',
         opened_by: profile.id,
@@ -104,5 +178,15 @@ export async function POST(request: Request) {
     autoRnc = createdRnc;
   }
 
-  return NextResponse.json({ data: soilTest, calculation: calc, auto_rnc: autoRnc }, { status: 201 });
+  return NextResponse.json(
+    {
+      data: soilTest,
+      calculation: computed,
+      rules_snapshot: rulesSnapshot,
+      requires_human_review: computed.requires_human_review,
+      suggest_rnc: computed.suggest_rnc,
+      auto_rnc: autoRnc,
+    },
+    { status: 201 }
+  );
 }

@@ -226,10 +226,17 @@ export function CertificatesClient({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-600">
-            Al emitir, los datos del muestreo quedan bloqueados (solo lectura). Cualquier corrección
-            posterior generará una revisión trazable v2+.
-          </p>
+          <div className="space-y-1 max-w-2xl">
+            <p className="text-xs text-slate-600">
+              Al emitir, el payload canónico SHA-256 congela{' '}
+              <code className="font-mono text-[11px]">rules_snapshot</code> y{' '}
+              <code className="font-mono text-[11px]">computed_values</code> (Configurado por la organización).
+              Cualquier corrección posterior generará una revisión trazable v2+.
+            </p>
+            <p className="text-[11px] text-slate-500">
+              DDC ejecuta cálculos paramétricos con los criterios definidos por el cliente y no reemplaza ni redistribuye normas vigentes.
+            </p>
+          </div>
           <button
             type="submit"
             disabled={!canIssueQrCertificates || submitting || !sampleId}

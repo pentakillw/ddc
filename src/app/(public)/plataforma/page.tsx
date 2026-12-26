@@ -215,6 +215,65 @@ export default function PlataformaPage() {
         </div>
       </section>
 
+      {/* Configurable Standards Engine Commercial Highlight */}
+      <section className="border-b border-white/10 bg-[#12151c] py-16 sm:py-24">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <EditorialReveal>
+            <span className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-amber-400">
+              MOTOR PARAMÉTRICO · CONFIGURADO POR LA ORGANIZACIÓN
+            </span>
+            <h2 className="mt-3 max-w-3xl font-display text-3xl font-bold text-white">
+              Criterios configurables según la norma de tu obra
+            </h2>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
+              Define por proyecto las referencias de contrato (<code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-amber-300">MX</code>,{' '}
+              <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-amber-300">US</code> o{' '}
+              <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-amber-300">BOTH</code>),
+              el sistema de unidades y los umbrales numéricos de aceptación sin alterar certificados ya emitidos.
+            </p>
+          </EditorialReveal>
+
+          <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+            <div className="rounded-xl border border-white/10 bg-[#18181b] p-5">
+              <p className="font-mono text-xs font-bold uppercase text-amber-400">Referencias MX / US</p>
+              <h3 className="mt-2 font-display text-lg font-bold text-white">
+                Metadatos ligeros y parámetros propios
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                Asocia código, año de edición y etiqueta de contrato a cada obra junto con tus
+                umbrales de concreto (7, 14, 28 días) y terracerías (% GC y humedad óptima).
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#18181b] p-5">
+              <p className="font-mono text-xs font-bold uppercase text-amber-400">Métrico ↔ Imperial</p>
+              <h3 className="mt-2 font-display text-lg font-bold text-white">
+                Conversión exacta con redondeo explícito
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                Opera indistintamente con <code className="font-mono text-zinc-200">kN, kgf, cm, mm, kg/cm², MPa, g/cm³</code> o{' '}
+                <code className="font-mono text-zinc-200">lbf, kip, in, psi, pcf</code> con validación autoritativa en servidor.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#18181b] p-5">
+              <p className="font-mono text-xs font-bold uppercase text-amber-400">Snapshot Inmutable</p>
+              <h3 className="mt-2 font-display text-lg font-bold text-white">
+                Trazabilidad SHA-256 sin recálculo retroactivo
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                Cada ensayo y certificado congela su <code className="font-mono text-zinc-200">rules_snapshot</code> y{' '}
+                <code className="font-mono text-zinc-200">computed_values</code>; las desviaciones marcan revisión humana antes de dictaminar.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 rounded-xl border border-amber-500/25 bg-[#0f1115] px-5 py-4 text-xs leading-relaxed text-zinc-300">
+            <strong className="text-amber-300">Aviso de responsabilidad normativa:</strong> DDC
+            ejecuta cálculos paramétricos con los criterios definidos por el cliente y no reemplaza
+            ni redistribuye normas vigentes.
+          </div>
+        </div>
+      </section>
+
       {/* State Machine Strip */}
       <section className="border-b border-white/10 bg-[#0b0d11] py-16 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
