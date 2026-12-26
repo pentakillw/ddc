@@ -313,10 +313,31 @@ export async function getSupportScheduleStatusServer(
       const client = createClient(supabaseCfg.url, supabaseCfg.publishableKey, {
         auth: { persistSession: false },
       });
-      const { data, error } = await client
-        .from('support_schedules')
-        .select('day_of_week, is_open, open_time, close_time')
-        .order('day_of_week', { ascending: true });
+      const [{ data, error }, { data: slaRow }] = await Promise.all([
+        client
+          .from('support_schedules')
+          .select('day_of_week, is_open, open_time, close_time')
+          .order('day_of_week', { ascending: true }),
+        client
+          .from('platform_settings')
+          .select('value')
+          .eq('key', 'support_sla')
+          .maybeSingle(),
+      ]);
+
+      const slaVal =
+        slaRow && typeof slaRow.value === 'object' && slaRow.value !== null
+          ? (slaRow.value as { online?: string; offline?: string })
+          : null;
+
+      const onlineSlaText =
+        typeof slaVal?.online === 'string' && slaVal.online.trim()
+          ? slaVal.online.trim()
+          : baseConfig.onlineSlaText;
+      const offlineSlaText =
+        typeof slaVal?.offline === 'string' && slaVal.offline.trim()
+          ? slaVal.offline.trim()
+          : baseConfig.offlineSlaText;
 
       if (!error && Array.isArray(data) && data.length > 0) {
         const byDay = new Map<
@@ -349,7 +370,17 @@ export async function getSupportScheduleStatusServer(
 
         return evaluateSupportSchedule(now, {
           ...baseConfig,
+          onlineSlaText,
+          offlineSlaText,
           windows: mergedWindows,
+        });
+      }
+
+      if (slaVal) {
+        return evaluateSupportSchedule(now, {
+          ...baseConfig,
+          onlineSlaText,
+          offlineSlaText,
         });
       }
     } catch {

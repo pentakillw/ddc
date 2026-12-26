@@ -23,6 +23,8 @@ const patchTenantSchema = z.object({
   planSlug: z
     .enum(['obra-esencial', 'supervision-pro', 'laboratorio-corporativo'])
     .optional(),
+  isFounder: z.boolean().optional(),
+  founderNote: z.string().trim().max(400).optional(),
 });
 
 export async function GET() {
@@ -40,7 +42,9 @@ export async function GET() {
   ] = await Promise.all([
     adminClient
       .from('organizations')
-      .select('id, name, legal_name, status, suspended_at, suspension_reason, created_at')
+      .select(
+        'id, name, legal_name, status, suspended_at, suspension_reason, is_founder, founder_granted_at, founder_note, created_at'
+      )
       .order('created_at', { ascending: false }),
     adminClient.from('projects').select('id, tenant_id'),
     adminClient.from('profiles').select('id, tenant_id'),
@@ -95,6 +99,9 @@ export async function GET() {
       status: (o.status as 'active' | 'suspended') ?? 'active',
       suspended_at: (o.suspended_at as string | null) ?? null,
       suspension_reason: (o.suspension_reason as string | null) ?? null,
+      is_founder: Boolean(o.is_founder),
+      founder_granted_at: (o.founder_granted_at as string | null) ?? null,
+      founder_note: (o.founder_note as string | null) ?? null,
       projects_count: projectCount.get(o.id as string) ?? 0,
       users_count: userCount.get(o.id as string) ?? 0,
       plan_name: sub?.planName ?? 'Sin asignar',
@@ -230,11 +237,11 @@ export async function PATCH(request: Request) {
   }
 
   const { admin, adminClient } = auth;
-  const { tenantId, status, suspensionReason, planSlug } = parsed.data;
+  const { tenantId, status, suspensionReason, planSlug, isFounder, founderNote } = parsed.data;
 
   const { data: beforeOrg } = await adminClient
     .from('organizations')
-    .select('id, name, status, suspension_reason')
+    .select('id, name, status, suspension_reason, is_founder, founder_note')
     .eq('id', tenantId)
     .maybeSingle();
 
@@ -242,15 +249,29 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Organización no encontrada.' }, { status: 404 });
   }
 
+  const orgUpdates: Record<string, unknown> = {};
   if (status) {
-    await adminClient
+    orgUpdates.status = status;
+    orgUpdates.suspended_at = status === 'suspended' ? new Date().toISOString() : null;
+    orgUpdates.suspension_reason = status === 'suspended' ? suspensionReason || null : null;
+  }
+  if (typeof isFounder === 'boolean') {
+    orgUpdates.is_founder = isFounder;
+    orgUpdates.founder_granted_at = isFounder ? new Date().toISOString() : null;
+    orgUpdates.founder_note = isFounder ? founderNote?.trim() || 'Miembro Fundador DDC' : null;
+  }
+
+  if (Object.keys(orgUpdates).length > 0) {
+    const { error: updError } = await adminClient
       .from('organizations')
-      .update({
-        status,
-        suspended_at: status === 'suspended' ? new Date().toISOString() : null,
-        suspension_reason: status === 'suspended' ? suspensionReason || null : null,
-      })
+      .update(orgUpdates)
       .eq('id', tenantId);
+    if (updError) {
+      return NextResponse.json(
+        { error: updError.message || 'No se pudo actualizar la organización.' },
+        { status: 400 }
+      );
+    }
   }
 
   if (planSlug) {
@@ -273,15 +294,28 @@ export async function PATCH(request: Request) {
     }
   }
 
+  const action =
+    typeof isFounder === 'boolean'
+      ? isFounder
+        ? 'tenant_founder_granted'
+        : 'tenant_founder_revoked'
+      : status
+        ? `tenant_${status}`
+        : 'tenant_plan_updated';
+
   await recordPlatformAuditLog({
     actorUserId: admin.userId,
     actorEmail: admin.email,
     targetType: 'organization',
     targetId: tenantId,
-    action: status ? `tenant_${status}` : 'tenant_plan_updated',
-    reason: suspensionReason || null,
+    action,
+    reason: founderNote || suspensionReason || null,
     beforeData: beforeOrg as Record<string, unknown>,
-    afterData: { status: status ?? beforeOrg.status, planSlug },
+    afterData: {
+      status: status ?? beforeOrg.status,
+      is_founder: typeof isFounder === 'boolean' ? isFounder : beforeOrg.is_founder,
+      planSlug,
+    },
   });
 
   return NextResponse.json({ ok: true });

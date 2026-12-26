@@ -22,12 +22,15 @@ import {
   LogIn,
   Clock,
   CreditCard,
+  Crown,
 } from 'lucide-react';
 import { DdcLogo } from '@/components/ui/ddc-logo';
+import { SiteAnnouncementBanner } from '@/components/ui/site-announcement-banner';
 import { AccountSupportWidget } from '@/components/support/AccountSupportWidget';
 import { ROLE_LABELS } from '@/lib/domain/qc-calculations';
 import type { ProjectFrontRecord, ProjectRecord, UserProfile } from '@/lib/domain/types';
 import type { TenantSubscriptionSummary } from '@/lib/data/queries';
+import type { ActiveSiteBanner } from '@/lib/site-banners';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -38,6 +41,7 @@ interface AppShellProps {
   subscription?: TenantSubscriptionSummary | null;
   projects: ProjectRecord[];
   fronts: ProjectFrontRecord[];
+  banners?: ActiveSiteBanner[];
 }
 
 interface NavGroup {
@@ -91,6 +95,7 @@ export function AppShell({
   subscription = null,
   projects,
   fronts,
+  banners = [],
 }: AppShellProps) {
   const pathname = usePathname();
   const [selectedFrontId, setSelectedFrontId] = useState<string>('');
@@ -278,6 +283,9 @@ export function AppShell({
           </div>
         </header>
 
+        {/* Global Top Announcement Banners managed from /admin */}
+        <SiteAnnouncementBanner banners={banners} theme="light" />
+
         {/* Configuration Notice (when Supabase env is not yet set) */}
         {!supabaseConfigured && (
           <div
@@ -309,8 +317,20 @@ export function AppShell({
           </div>
         )}
 
-        {/* 7-Day Free Trial / Payment Prompt Banner inside the workspace */}
-        {profile && subscription && subscription.status !== 'active' && (
+        {/* Founder Badge or 7-Day Free Trial / Payment Prompt Banner inside the workspace */}
+        {profile && subscription?.isFounder ? (
+          <div
+            role="status"
+            className="shrink-0 border-b border-amber-300/70 bg-amber-50/90 px-4 py-1.5 text-xs text-amber-950"
+          >
+            <div className="mx-auto flex max-w-7xl items-center gap-2">
+              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+              <span>
+                <strong>Miembro Fundador DDC:</strong> acceso completo sin restricciones de suscripción.
+              </span>
+            </div>
+          </div>
+        ) : profile && subscription && subscription.status !== 'active' && (
           <div
             role="status"
             className={`shrink-0 border-b px-4 py-2.5 text-xs sm:text-sm ${

@@ -21,6 +21,14 @@ export async function GET() {
     { count: contactLeadsCount },
     { count: publicLeadsCount },
     { count: auditLogsCount },
+    { count: founderOrgsCount },
+    { count: founderUsersCount },
+    { count: activeCouponsCount },
+    { count: pendingRefundsCount },
+    { count: activeBannersCount },
+    { count: emailsSentCount },
+    { data: paidInvoices },
+    { count: pendingInvoicesCount },
   ] = await Promise.all([
     adminClient.from('organizations').select('id', { count: 'exact', head: true }),
     adminClient
@@ -45,7 +53,38 @@ export async function GET() {
     adminClient.from('contact_requests').select('id', { count: 'exact', head: true }),
     adminClient.from('support_public_leads').select('id', { count: 'exact', head: true }),
     adminClient.from('platform_audit_logs').select('id', { count: 'exact', head: true }),
+    adminClient
+      .from('organizations')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_founder', true),
+    adminClient
+      .from('profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_founder', true),
+    adminClient
+      .from('coupons')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_active', true),
+    adminClient
+      .from('refunds')
+      .select('id', { count: 'exact', head: true })
+      .in('status', ['pending', 'approved']),
+    adminClient
+      .from('site_banners')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_active', true),
+    adminClient.from('email_logs').select('id', { count: 'exact', head: true }),
+    adminClient.from('billing_invoices').select('total_mxn').eq('status', 'paid'),
+    adminClient
+      .from('billing_invoices')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'pending'),
   ]);
+
+  const paidRevenueMxn = (paidInvoices ?? []).reduce(
+    (acc, row) => acc + Number(row.total_mxn ?? 0),
+    0
+  );
 
   return NextResponse.json({
     metrics: {
@@ -59,6 +98,15 @@ export async function GET() {
       errorTicketsCount: errorTicketsCount ?? 0,
       leadsCount: (contactLeadsCount ?? 0) + (publicLeadsCount ?? 0),
       auditLogsCount: auditLogsCount ?? 0,
+      foundersCount: (founderOrgsCount ?? 0) + (founderUsersCount ?? 0),
+      founderOrgsCount: founderOrgsCount ?? 0,
+      founderUsersCount: founderUsersCount ?? 0,
+      activeCouponsCount: activeCouponsCount ?? 0,
+      pendingRefundsCount: pendingRefundsCount ?? 0,
+      activeBannersCount: activeBannersCount ?? 0,
+      emailsSentCount: emailsSentCount ?? 0,
+      paidRevenueMxn,
+      pendingInvoicesCount: pendingInvoicesCount ?? 0,
     },
   });
 }

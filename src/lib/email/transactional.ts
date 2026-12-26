@@ -302,3 +302,166 @@ export async function sendWelcomeConfirmationEmail(
       'Se utilizó el flujo estándar de confirmación de Supabase Auth. Configura RESEND_API_KEY o EMAIL_WEBHOOK_URL para correo transaccional personalizado.',
   };
 }
+
+export interface PlatformAdminEmailPayload {
+  to: string;
+  recipientName?: string;
+  subject: string;
+  message: string;
+  category?: 'general' | 'support' | 'billing' | 'founder' | 'coupon' | 'legal';
+  ctaLabel?: string;
+  ctaUrl?: string;
+}
+
+export function buildPlatformAdminEmailHtml(payload: PlatformAdminEmailPayload): string {
+  const appUrl = getAppUrl();
+  const legal = getLegalConfig();
+  const greeting = payload.recipientName
+    ? `Hola <strong style="color:#ffffff;">${escapeHtml(payload.recipientName)}</strong>,`
+    : 'Hola,';
+
+  const paragraphs = payload.message
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(
+      (p) =>
+        `<p style="margin:0 0 14px;white-space:pre-line;">${escapeHtml(p)}</p>`
+    )
+    .join('');
+
+  const ctaBlock =
+    payload.ctaLabel && payload.ctaUrl
+      ? `<p style="margin:24px 0;"><a href="${escapeHtml(payload.ctaUrl)}" style="display:inline-block;background-color:#ea580c;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;font-size:14px;">${escapeHtml(payload.ctaLabel)}</a></p>`
+      : '';
+
+  return `<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(payload.subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#0f1115;color:#e4e4e7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#18181b;border:1px solid #27272a;border-radius:14px;overflow:hidden;">
+            <tr>
+              <td style="padding:26px 32px;border-bottom:1px solid #27272a;background-color:#121212;">
+                <img src="${escapeHtml(appUrl)}/images/ddc-logo-horizontal.png" alt="DDC — Delegación de la Construcción" width="210" style="display:block;height:auto;max-width:210px;margin:0 0 12px;" />
+                <h1 style="margin:0;font-size:20px;line-height:1.3;color:#ffffff;">
+                  ${escapeHtml(payload.subject)}
+                </h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:26px 32px;font-size:15px;line-height:1.6;color:#d4d4d8;">
+                <p style="margin:0 0 16px;">${greeting}</p>
+                ${paragraphs}
+                ${ctaBlock}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 32px;border-top:1px solid #27272a;background-color:#121212;font-size:12px;color:#71717a;">
+                <p style="margin:0 0 4px;">${escapeHtml(legal.brandName)} · Soporte y Administración de Plataforma</p>
+                <p style="margin:0;">Contacto: ${escapeHtml(legal.contactEmail)} · Privacidad: ${escapeHtml(legal.privacyEmail)}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+export async function sendPlatformAdminEmail(
+  payload: PlatformAdminEmailPayload
+): Promise<EmailDispatchResult> {
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const fromEmail =
+    process.env.EMAIL_FROM?.trim() || 'DDC Soporte <no-reply@ddc-construccion.example>';
+  const html = buildPlatformAdminEmailHtml(payload);
+
+  if (resendApiKey && !resendApiKey.includes('YOUR_RESEND')) {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [payload.to],
+          subject: payload.subject,
+          html,
+        }),
+      });
+
+      if (response.ok) {
+        return {
+          sent: true,
+          provider: 'resend',
+          detail: 'Correo enviado correctamente vía Resend.',
+        };
+      }
+      const errText = await response.text().catch(() => '');
+      return {
+        sent: false,
+        provider: 'resend',
+        detail: `Resend respondió ${response.status}: ${errText.slice(0, 180)}`,
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: 'resend',
+        detail: err instanceof Error ? err.message : 'Error de red al contactar Resend.',
+      };
+    }
+  }
+
+  const emailWebhookUrl = process.env.EMAIL_WEBHOOK_URL?.trim();
+  if (emailWebhookUrl && emailWebhookUrl.startsWith('http')) {
+    try {
+      const response = await fetch(emailWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: payload.category || 'general',
+          from: fromEmail,
+          to: payload.to,
+          subject: payload.subject,
+          html,
+        }),
+      });
+
+      if (response.ok) {
+        return {
+          sent: true,
+          provider: 'webhook',
+          detail: 'Correo despachado mediante EMAIL_WEBHOOK_URL.',
+        };
+      }
+      return {
+        sent: false,
+        provider: 'webhook',
+        detail: `Webhook respondió con estado ${response.status}.`,
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: 'webhook',
+        detail: err instanceof Error ? err.message : 'Error de red al contactar webhook.',
+      };
+    }
+  }
+
+  return {
+    sent: false,
+    provider: 'supabase_default',
+    detail:
+      'No hay RESEND_API_KEY ni EMAIL_WEBHOOK_URL configurado en .env.local; correo registrado en bitácora sin envío externo.',
+  };
+}

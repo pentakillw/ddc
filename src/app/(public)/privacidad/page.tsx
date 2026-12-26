@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ShieldCheck, Lock, Mail, ArrowRight } from 'lucide-react';
-import { getLegalConfig } from '@/lib/legal';
+import { getLegalDocumentServer } from '@/lib/legal-server';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Aviso de Privacidad (LFPDPPP) | DDC',
@@ -9,8 +11,17 @@ export const metadata: Metadata = {
     'Aviso de Privacidad Integral alineado con la LFPDPPP en México para usuarios y organizaciones de DDC — Delegación de la Construcción.',
 };
 
-export default function PrivacidadPage() {
-  const legal = getLegalConfig();
+export default async function PrivacidadPage() {
+  const doc = await getLegalDocumentServer('privacy');
+  const legal = {
+    ...doc.baseConfig,
+    privacyVersion: doc.version,
+    effectiveDate: doc.effectiveDate,
+    controllerName: doc.controllerName,
+    controllerAddress: doc.controllerAddress,
+    contactEmail: doc.contactEmail,
+    privacyEmail: doc.privacyEmail,
+  };
 
   return (
     <div className="bg-[#0f1115] text-zinc-100">
@@ -21,14 +32,20 @@ export default function PrivacidadPage() {
             <span>Aviso de Privacidad Integral · Versión {legal.privacyVersion}</span>
           </div>
           <h1 className="mt-5 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Aviso de Privacidad
+            {doc.title}
           </h1>
           <p className="mt-4 text-base leading-relaxed text-zinc-300">
-            En cumplimiento con los principios de licitud, consentimiento, información, calidad,
-            finalidad, lealtad, proporcionalidad y responsabilidad previstos en la Ley Federal de
-            Protección de Datos Personales en Posesión de los Particulares (LFPDPPP) en México,
-            se pone a disposición el presente Aviso de Privacidad para la plataforma{' '}
-            <strong className="text-white">{legal.brandName}</strong>.
+            {doc.summary ? (
+              doc.summary
+            ) : (
+              <>
+                En cumplimiento con los principios de licitud, consentimiento, información, calidad,
+                finalidad, lealtad, proporcionalidad y responsabilidad previstos en la Ley Federal de
+                Protección de Datos Personales en Posesión de los Particulares (LFPDPPP) en México,
+                se pone a disposición el presente Aviso de Privacidad para la plataforma{' '}
+                <strong className="text-white">{legal.brandName}</strong>.
+              </>
+            )}
           </p>
           <dl className="mt-6 grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-[#0f1115]/80 p-4 text-xs text-zinc-300 sm:grid-cols-3">
             <div>
@@ -47,6 +64,25 @@ export default function PrivacidadPage() {
         </div>
       </section>
 
+      {doc.isCustomized ? (
+        <article className="mx-auto max-w-4xl space-y-6 px-4 py-14 text-sm leading-relaxed text-zinc-300 sm:px-6 lg:px-8">
+          {doc.bodyMarkdown.split(/\n{2,}/).map((block, idx) => {
+            const trimmed = block.trim();
+            if (trimmed.startsWith('## ')) {
+              return (
+                <h2 key={idx} className="pt-4 font-display text-xl font-bold text-white">
+                  {trimmed.replace(/^##\s+/, '')}
+                </h2>
+              );
+            }
+            return (
+              <p key={idx} className="whitespace-pre-line">
+                {trimmed}
+              </p>
+            );
+          })}
+        </article>
+      ) : (
       <article className="mx-auto max-w-4xl space-y-10 px-4 py-14 text-sm leading-relaxed text-zinc-300 sm:px-6 lg:px-8">
         <section className="space-y-3">
           <h2 className="font-display text-xl font-bold text-white">
@@ -193,6 +229,7 @@ export default function PrivacidadPage() {
           </div>
         </div>
       </article>
+      )}
     </div>
   );
 }

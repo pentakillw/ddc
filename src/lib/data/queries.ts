@@ -21,6 +21,7 @@ export interface TenantSubscriptionSummary {
   daysRemaining: number;
   isTrial: boolean;
   isTrialExpired: boolean;
+  isFounder: boolean;
   canIssueQrCertificates: boolean;
 }
 
@@ -126,29 +127,63 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
 
   const subReader = createSupabaseAdminClient() ?? supabase;
 
-  const [{ data: projectsData }, { data: frontsData }, { data: subRow }] = await Promise.all([
-    supabase
-      .from('projects')
-      .select('id, tenant_id, code, client_name, name, location, target_fc_kg_cm2, min_compaction_pct, target_quality_index_pct, status, created_at')
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('project_fronts')
-      .select('id, tenant_id, project_id, code, name, sector, responsible_name, is_active, created_at, projects(name)')
-      .order('created_at', { ascending: false }),
-    profile
-      ? subReader
-          .from('subscriptions')
-          .select('status, current_period_end, plans(name)')
-          .eq('tenant_id', profile.tenant_id)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
+  const [{ data: projectsData }, { data: frontsData }, { data: subRow }, founderCheck] =
+    await Promise.all([
+      supabase
+        .from('projects')
+        .select('id, tenant_id, code, client_name, name, location, target_fc_kg_cm2, min_compaction_pct, target_quality_index_pct, status, created_at')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('project_fronts')
+        .select('id, tenant_id, project_id, code, name, sector, responsible_name, is_active, created_at, projects(name)')
+        .order('created_at', { ascending: false }),
+      profile
+        ? subReader
+            .from('subscriptions')
+            .select('status, current_period_end, plans(name)')
+            .eq('tenant_id', profile.tenant_id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      profile
+        ? Promise.all([
+            subReader
+              .from('organizations')
+              .select('is_founder')
+              .eq('id', profile.tenant_id)
+              .maybeSingle(),
+            subReader
+              .from('profiles')
+              .select('is_founder')
+              .eq('id', profile.id)
+              .maybeSingle(),
+          ]).catch(() => [{ data: null }, { data: null }])
+        : Promise.resolve([{ data: null }, { data: null }]),
+    ]);
+
+  const orgIsFounder = Boolean(
+    (founderCheck[0]?.data as { is_founder?: boolean } | null)?.is_founder
+  );
+  const profileIsFounder = Boolean(
+    (founderCheck[1]?.data as { is_founder?: boolean } | null)?.is_founder
+  );
+  const isFounder = orgIsFounder || profileIsFounder;
 
   let subscription: TenantSubscriptionSummary | null = null;
   if (profile) {
-    if (subRow) {
+    if (isFounder) {
+      subscription = {
+        status: 'active',
+        planName: 'Miembro Fundador · Acceso Ilimitado',
+        currentPeriodEnd: null,
+        daysRemaining: 9999,
+        isTrial: false,
+        isTrialExpired: false,
+        isFounder: true,
+        canIssueQrCertificates: true,
+      };
+    } else if (subRow) {
       const planJoin = subRow.plans as { name?: string } | Array<{ name?: string }> | null | undefined;
       const planName = Array.isArray(planJoin) ? planJoin[0]?.name ?? null : planJoin?.name ?? null;
       const endIso = (subRow.current_period_end as string | null) ?? null;
@@ -163,6 +198,7 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
         daysRemaining,
         isTrial: status === 'trialing',
         isTrialExpired: status === 'trialing' && daysRemaining <= 0,
+        isFounder: false,
         canIssueQrCertificates: status === 'active',
       };
     } else {
@@ -173,6 +209,7 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
         daysRemaining: 0,
         isTrial: false,
         isTrialExpired: true,
+        isFounder: false,
         canIssueQrCertificates: false,
       };
     }

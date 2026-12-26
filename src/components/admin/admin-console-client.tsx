@@ -1,173 +1,316 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  Clock,
   CreditCard,
-  FileText,
-  Inbox,
+  ExternalLink,
+  LayoutDashboard,
   Loader2,
+  LogOut,
+  Mail,
+  Megaphone,
   MessageSquare,
-  Plus,
+  MoreHorizontal,
   RefreshCw,
-  Send,
-  ShieldAlert,
+  RotateCcw,
+  Scale,
+  Settings,
+  ShieldCheck,
+  TicketPercent,
   UserPlus,
+  Users,
+  X,
 } from 'lucide-react';
+import { DdcLogo } from '@/components/ui/ddc-logo';
+import {
+  EMPTY_METRICS,
+  type AdminAuditLog,
+  type AdminBanner,
+  type AdminCoupon,
+  type AdminCouponRedemption,
+  type AdminEmailLog,
+  type AdminEmailProviderStatus,
+  type AdminInvoice,
+  type AdminLead,
+  type AdminLegalDoc,
+  type AdminPlatformSettings,
+  type AdminProfileInfo,
+  type AdminRefund,
+  type AdminScheduleWindow,
+  type AdminSection,
+  type AdminSubscription,
+  type AdminSupportTicket,
+  type AdminTenant,
+  type AdminUserRecord,
+  type OverviewMetrics,
+  type PlatformAdminRecord,
+  type ReportedErrorTicket,
+} from './admin-types';
+import { OverviewSection } from './sections/overview-section';
+import { TenantsSection, UsersSection } from './sections/tenants-users-section';
+import {
+  BillingSection,
+  CouponsSection,
+  RefundsSection,
+} from './sections/commercial-section';
+import {
+  EmailsSection,
+  LeadsSection,
+  ScheduleSection,
+  SupportSection,
+} from './sections/support-comms-section';
+import {
+  BannersSection,
+  LegalSection,
+  SystemAuditSection,
+} from './sections/content-system-section';
 
-type AdminTab = 'tenants' | 'subscriptions' | 'leads' | 'support' | 'audit';
-
-interface OverviewMetrics {
-  tenantsCount: number;
-  suspendedTenantsCount: number;
-  projectsCount: number;
-  usersCount: number;
-  activeSubsCount: number;
-  certsCount: number;
-  openTicketsCount: number;
-  errorTicketsCount: number;
-  leadsCount: number;
-  auditLogsCount: number;
+interface AdminNavGroup {
+  heading: string;
+  items: Array<{
+    key: AdminSection;
+    label: string;
+    shortLabel: string;
+    description: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badgeKey?: 'tenants' | 'users' | 'tickets' | 'leads' | 'refunds' | 'banners';
+  }>;
 }
 
-interface AdminTenant {
-  id: string;
-  name: string;
-  legal_name: string | null;
-  status: 'active' | 'suspended';
-  suspension_reason: string | null;
-  projects_count: number;
-  users_count: number;
-  plan_name: string;
-  plan_slug: string;
-  subscription_status: string;
-  created_at: string;
-}
+const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  {
+    heading: 'VISIÓN GENERAL',
+    items: [
+      {
+        key: 'overview',
+        label: 'Panel General',
+        shortLabel: 'Inicio',
+        description: 'Métricas globales en tiempo real, estado de soporte y accesos rápidos.',
+        icon: LayoutDashboard,
+      },
+      {
+        key: 'tenants',
+        label: 'Clientes / Tenants',
+        shortLabel: 'Clientes',
+        description: 'Alta de organizaciones, suspensión y estatus de Organización Fundadora.',
+        icon: Building2,
+        badgeKey: 'tenants',
+      },
+      {
+        key: 'users',
+        label: 'Usuarios y Fundadores',
+        shortLabel: 'Usuarios',
+        description: 'Directorio global de cuentas, miembros fundadores sin restricción y equipo /admin.',
+        icon: Users,
+        badgeKey: 'users',
+      },
+    ],
+  },
+  {
+    heading: 'COMERCIAL Y FACTURACIÓN',
+    items: [
+      {
+        key: 'billing',
+        label: 'Suscripciones y Facturación',
+        shortLabel: 'Facturación',
+        description: 'Control de suscripciones, planes, vigencias y registro de facturas CFDI.',
+        icon: CreditCard,
+      },
+      {
+        key: 'coupons',
+        label: 'Cupones y Descuentos',
+        shortLabel: 'Cupones',
+        description: 'Creación de cupones promocionales y asignación directa a clientes.',
+        icon: TicketPercent,
+      },
+      {
+        key: 'refunds',
+        label: 'Reembolsos',
+        shortLabel: 'Reembolsos',
+        description: 'Gestión, aprobación y trazabilidad de reembolsos vinculados a facturación.',
+        icon: RotateCcw,
+        badgeKey: 'refunds',
+      },
+    ],
+  },
+  {
+    heading: 'SOPORTE Y COMUNICACIÓN',
+    items: [
+      {
+        key: 'support',
+        label: 'Tickets y Chats',
+        shortLabel: 'Soporte',
+        description: 'Atención a tickets multi-tenant, respuestas oficiales y errores técnicos.',
+        icon: MessageSquare,
+        badgeKey: 'tickets',
+      },
+      {
+        key: 'leads',
+        label: 'Prospectos y Contacto',
+        shortLabel: 'Prospectos',
+        description: 'Solicitudes captadas desde /contacto y el widget de chat público.',
+        icon: UserPlus,
+        badgeKey: 'leads',
+      },
+      {
+        key: 'emails',
+        label: 'Correos y Envíos',
+        shortLabel: 'Correos',
+        description: 'Envío de correos corporativos DDC con plantillas y bitácora de despachos.',
+        icon: Mail,
+      },
+      {
+        key: 'schedule',
+        label: 'Horarios de Soporte',
+        shortLabel: 'Horarios',
+        description: 'Días hábiles, ventanas de atención (CDMX) y mensajes SLA en vivo.',
+        icon: Clock,
+      },
+    ],
+  },
+  {
+    heading: 'CONTENIDO, LEGAL Y SISTEMA',
+    items: [
+      {
+        key: 'banners',
+        label: 'Banners y Avisos',
+        shortLabel: 'Banners',
+        description: 'Avisos publicados en la franja superior del sitio público y del workspace.',
+        icon: Megaphone,
+        badgeKey: 'banners',
+      },
+      {
+        key: 'legal',
+        label: 'Políticas y Privacidad',
+        shortLabel: 'Legal',
+        description: 'Administración en vivo de Términos de Uso y Aviso de Privacidad LFPDPPP.',
+        icon: Scale,
+      },
+      {
+        key: 'system',
+        label: 'Sistema y Auditoría',
+        shortLabel: 'Sistema',
+        description: 'Parámetros globales, modo mantenimiento, errores reportados y auditoría.',
+        icon: Settings,
+      },
+    ],
+  },
+];
 
-interface AdminSubscription {
-  id: string;
-  tenant_id: string;
-  tenant_name: string;
-  plan_slug: string;
-  plan_name: string;
-  status: 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled';
-  billing_cycle: 'monthly' | 'annual';
-  provider: string;
-  current_period_start: string;
-  current_period_end: string;
-  notes: string | null;
-}
+const ALL_NAV_ITEMS = ADMIN_NAV_GROUPS.flatMap((g) => g.items);
 
-interface AdminLead {
-  id: string;
-  source: 'contact' | 'public_chat';
-  reference: string;
-  full_name: string;
-  organization: string;
-  email: string;
-  phone: string;
-  category: string;
-  message: string;
-  source_route: string;
-  status: 'nuevo' | 'contactado' | 'cerrado';
-  created_at: string;
-}
+const MOBILE_BOTTOM_KEYS: AdminSection[] = ['overview', 'tenants', 'support', 'billing'];
 
-interface AdminSupportMessage {
-  id: string;
-  sender_type: 'user' | 'support' | 'system';
-  body: string;
-  created_at: string;
-}
-
-interface AdminSupportTicket {
-  id: string;
-  tenant_id: string;
-  tenant_name: string;
-  project_id: string | null;
-  project_name: string | null;
-  route_path: string;
-  subject: string;
-  status: 'open' | 'waiting_support' | 'resolved' | 'closed';
-  priority: 'low' | 'normal' | 'high' | 'urgent';
-  error_summary: string | null;
-  created_at: string;
-  updated_at: string;
-  messages: AdminSupportMessage[];
-}
-
-interface AdminAuditLog {
-  id: string;
-  actor_email: string;
-  target_type: string;
-  target_id: string;
-  action: string;
-  reason: string | null;
-  created_at: string;
-}
-
-interface ReportedErrorTicket {
-  id: string;
-  tenant_id: string;
-  route_path: string;
-  subject: string;
-  error_summary: string | null;
-  status: string;
-  created_at: string;
-}
-
-const EMPTY_METRICS: OverviewMetrics = {
-  tenantsCount: 0,
-  suspendedTenantsCount: 0,
-  projectsCount: 0,
-  usersCount: 0,
-  activeSubsCount: 0,
-  certsCount: 0,
-  openTicketsCount: 0,
-  errorTicketsCount: 0,
-  leadsCount: 0,
-  auditLogsCount: 0,
+const DEFAULT_SETTINGS: AdminPlatformSettings = {
+  maintenanceEnabled: false,
+  maintenanceMessage: 'Mantenimiento programado en curso.',
+  allowPublicSignup: true,
+  trialDays: 7,
+  emailFromName: 'DDC — Delegación de la Construcción',
+  emailReplyTo: 'contacto@ddc-construccion.example',
 };
 
-export function AdminConsoleClient() {
-  const [activeTab, setActiveTab] = useState<AdminTab>('tenants');
+interface AdminConsoleClientProps {
+  adminProfile: AdminProfileInfo;
+}
+
+export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
+  const [activeSection, setActiveSection] = useState<AdminSection>('overview');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(
-    null
-  );
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
 
+  // Domain state
   const [metrics, setMetrics] = useState<OverviewMetrics>(EMPTY_METRICS);
   const [tenants, setTenants] = useState<AdminTenant[]>([]);
+  const [users, setUsers] = useState<AdminUserRecord[]>([]);
+  const [platformAdmins, setPlatformAdmins] = useState<PlatformAdminRecord[]>([]);
   const [subscriptions, setSubscriptions] = useState<AdminSubscription[]>([]);
+  const [invoices, setInvoices] = useState<AdminInvoice[]>([]);
+  const [coupons, setCoupons] = useState<AdminCoupon[]>([]);
+  const [redemptions, setRedemptions] = useState<AdminCouponRedemption[]>([]);
+  const [refunds, setRefunds] = useState<AdminRefund[]>([]);
   const [leads, setLeads] = useState<AdminLead[]>([]);
   const [tickets, setTickets] = useState<AdminSupportTicket[]>([]);
+  const [emailLogs, setEmailLogs] = useState<AdminEmailLog[]>([]);
+  const [emailProvider, setEmailProvider] = useState<AdminEmailProviderStatus>({
+    resendConfigured: false,
+    webhookConfigured: false,
+    fromEmail: 'DDC Soporte <no-reply@ddc-construccion.example>',
+  });
+  const [scheduleWindows, setScheduleWindows] = useState<AdminScheduleWindow[]>([]);
+  const [scheduleSummary, setScheduleSummary] = useState('Cargando horario...');
+  const [scheduleIsOpen, setScheduleIsOpen] = useState(false);
+  const [onlineSlaText, setOnlineSlaText] = useState('');
+  const [offlineSlaText, setOfflineSlaText] = useState('');
+  const [banners, setBanners] = useState<AdminBanner[]>([]);
+  const [legalTerms, setLegalTerms] = useState<AdminLegalDoc | null>(null);
+  const [legalPrivacy, setLegalPrivacy] = useState<AdminLegalDoc | null>(null);
+  const [platformSettings, setPlatformSettings] = useState<AdminPlatformSettings>(DEFAULT_SETTINGS);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [reportedErrors, setReportedErrors] = useState<ReportedErrorTicket[]>([]);
 
-  // New tenant form
-  const [newTenantName, setNewTenantName] = useState('');
-  const [newTenantPlan, setNewTenantPlan] = useState('obra-esencial');
+  // Sync initial section from URL ?section=...
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get('section') as AdminSection | null;
+    if (s && ALL_NAV_ITEMS.some((i) => i.key === s)) {
+      setActiveSection(s);
+    }
+  }, []);
 
-  // Support ticket selected & reply
-  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState('');
-
-  // Subscription manual reason
-  const [subReasons, setSubReasons] = useState<Record<string, string>>({});
+  const navigateSection = useCallback((section: AdminSection) => {
+    setActiveSection(section);
+    setMobileMoreOpen(false);
+    setFeedback(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('section', section);
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    setFeedback(null);
     try {
-      const [ovRes, tenRes, subRes, leadRes, supRes, audRes] = await Promise.all([
+      const [
+        ovRes,
+        tenRes,
+        usrRes,
+        subRes,
+        bilRes,
+        cpnRes,
+        refRes,
+        leadRes,
+        supRes,
+        emlRes,
+        schRes,
+        banRes,
+        legRes,
+        setRes,
+        audRes,
+      ] = await Promise.all([
         fetch('/api/admin/overview', { cache: 'no-store' }),
         fetch('/api/admin/tenants', { cache: 'no-store' }),
+        fetch('/api/admin/users', { cache: 'no-store' }),
         fetch('/api/admin/subscriptions', { cache: 'no-store' }),
+        fetch('/api/admin/billing', { cache: 'no-store' }),
+        fetch('/api/admin/coupons', { cache: 'no-store' }),
+        fetch('/api/admin/refunds', { cache: 'no-store' }),
         fetch('/api/admin/leads', { cache: 'no-store' }),
         fetch('/api/admin/support', { cache: 'no-store' }),
+        fetch('/api/admin/emails', { cache: 'no-store' }),
+        fetch('/api/admin/schedule', { cache: 'no-store' }),
+        fetch('/api/admin/banners', { cache: 'no-store' }),
+        fetch('/api/admin/legal', { cache: 'no-store' }),
+        fetch('/api/admin/settings', { cache: 'no-store' }),
         fetch('/api/admin/audit', { cache: 'no-store' }),
       ]);
 
@@ -179,9 +322,27 @@ export function AdminConsoleClient() {
         const d = await tenRes.json();
         setTenants(d.tenants ?? []);
       }
+      if (usrRes.ok) {
+        const d = await usrRes.json();
+        setUsers(d.users ?? []);
+        setPlatformAdmins(d.platformAdmins ?? []);
+      }
       if (subRes.ok) {
         const d = await subRes.json();
         setSubscriptions(d.subscriptions ?? []);
+      }
+      if (bilRes.ok) {
+        const d = await bilRes.json();
+        setInvoices(d.invoices ?? []);
+      }
+      if (cpnRes.ok) {
+        const d = await cpnRes.json();
+        setCoupons(d.coupons ?? []);
+        setRedemptions(d.redemptions ?? []);
+      }
+      if (refRes.ok) {
+        const d = await refRes.json();
+        setRefunds(d.refunds ?? []);
       }
       if (leadRes.ok) {
         const d = await leadRes.json();
@@ -189,11 +350,33 @@ export function AdminConsoleClient() {
       }
       if (supRes.ok) {
         const d = await supRes.json();
-        const loadedTickets: AdminSupportTicket[] = d.tickets ?? [];
-        setTickets(loadedTickets);
-        if (loadedTickets.length > 0 && !selectedTicketId) {
-          setSelectedTicketId(loadedTickets[0].id);
-        }
+        setTickets(d.tickets ?? []);
+      }
+      if (emlRes.ok) {
+        const d = await emlRes.json();
+        setEmailLogs(d.logs ?? []);
+        if (d.providerStatus) setEmailProvider(d.providerStatus);
+      }
+      if (schRes.ok) {
+        const d = await schRes.json();
+        setScheduleWindows(d.schedule?.windows ?? []);
+        setScheduleSummary(d.schedule?.scheduleSummary ?? '');
+        setScheduleIsOpen(Boolean(d.schedule?.isOpen));
+        setOnlineSlaText(d.onlineSlaText ?? '');
+        setOfflineSlaText(d.offlineSlaText ?? '');
+      }
+      if (banRes.ok) {
+        const d = await banRes.json();
+        setBanners(d.banners ?? []);
+      }
+      if (legRes.ok) {
+        const d = await legRes.json();
+        setLegalTerms(d.documents?.terms ?? null);
+        setLegalPrivacy(d.documents?.privacy ?? null);
+      }
+      if (setRes.ok) {
+        const d = await setRes.json();
+        if (d.settings) setPlatformSettings(d.settings);
       }
       if (audRes.ok) {
         const d = await audRes.json();
@@ -203,907 +386,479 @@ export function AdminConsoleClient() {
     } catch {
       setFeedback({
         type: 'error',
-        text: 'No se pudo cargar la información del panel interno.',
+        text: 'No se pudo sincronizar la información del panel interno.',
       });
     } finally {
       setLoading(false);
     }
-  }, [selectedTicketId]);
+  }, []);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
-  async function handleCreateTenant(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!newTenantName.trim()) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/admin/tenants', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newTenantName.trim(),
-          planSlug: newTenantPlan,
-          billingCycle: 'monthly',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Error al crear tenant.' });
-        return;
-      }
-      setNewTenantName('');
-      await loadAll();
-      setFeedback({ type: 'ok', text: 'Cliente / Tenant creado y auditado correctamente.' });
-    } finally {
-      setBusy(false);
-    }
+  function getBadgeCount(badgeKey?: AdminNavGroup['items'][number]['badgeKey']): number | null {
+    if (!badgeKey) return null;
+    if (badgeKey === 'tenants') return metrics.tenantsCount;
+    if (badgeKey === 'users') return metrics.usersCount;
+    if (badgeKey === 'tickets') return metrics.openTicketsCount;
+    if (badgeKey === 'leads') return metrics.leadsCount;
+    if (badgeKey === 'refunds') return metrics.pendingRefundsCount;
+    if (badgeKey === 'banners') return metrics.activeBannersCount;
+    return null;
   }
 
-  async function handleToggleTenantStatus(tenant: AdminTenant) {
-    setBusy(true);
-    setFeedback(null);
-    const nextStatus = tenant.status === 'active' ? 'suspended' : 'active';
-    try {
-      const res = await fetch('/api/admin/tenants', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tenantId: tenant.id,
-          status: nextStatus,
-          suspensionReason:
-            nextStatus === 'suspended' ? 'Suspensión administrativa desde /admin' : '',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Error al actualizar estado.' });
-        return;
-      }
-      await loadAll();
-      setFeedback({
-        type: 'ok',
-        text: `Tenant "${tenant.name}" actualizado a ${nextStatus}.`,
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleUpdateSubscription(
-    sub: AdminSubscription,
-    nextStatus: AdminSubscription['status']
-  ) {
-    const reason =
-      subReasons[sub.id]?.trim() ||
-      `Cambio manual de estado a ${nextStatus} desde consola /admin`;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/admin/subscriptions', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subscriptionId: sub.id,
-          status: nextStatus,
-          reason,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Error al actualizar suscripción.' });
-        return;
-      }
-      await loadAll();
-      setFeedback({ type: 'ok', text: 'Suscripción actualizada y registrada en auditoría.' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleUpdateLeadStatus(
-    lead: AdminLead,
-    nextStatus: 'nuevo' | 'contactado' | 'cerrado'
-  ) {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/admin/leads', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          source: lead.source,
-          id: lead.id,
-          status: nextStatus,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Error al actualizar prospecto.' });
-        return;
-      }
-      await loadAll();
-      setFeedback({ type: 'ok', text: `Prospecto ${lead.reference} marcado como ${nextStatus}.` });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSendSupportReply(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!selectedTicketId || !replyText.trim()) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/admin/support', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ticketId: selectedTicketId,
-          body: replyText.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'No se pudo enviar la respuesta.' });
-        return;
-      }
-      setReplyText('');
-      await loadAll();
-      setFeedback({ type: 'ok', text: 'Respuesta interna enviada al ticket.' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleUpdateTicketStatus(
-    ticketId: string,
-    status: AdminSupportTicket['status']
-  ) {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/admin/support', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticketId, status }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'No se pudo cambiar estado.' });
-        return;
-      }
-      await loadAll();
-      setFeedback({ type: 'ok', text: `Estado del ticket actualizado a ${status}.` });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const selectedTicket = tickets.find((t) => t.id === selectedTicketId) ?? null;
-
-  const TABS: Array<{
-    key: AdminTab;
-    label: string;
-    count: number;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { key: 'tenants', label: 'Clientes / Tenants', count: tenants.length, icon: Building2 },
-    { key: 'subscriptions', label: 'Suscripciones', count: subscriptions.length, icon: CreditCard },
-    { key: 'leads', label: 'Prospectos', count: leads.length, icon: UserPlus },
-    { key: 'support', label: 'Chats y Soporte', count: tickets.length, icon: MessageSquare },
-    { key: 'audit', label: 'Reportes y Auditoría', count: auditLogs.length, icon: FileText },
-  ];
+  const currentMeta =
+    ALL_NAV_ITEMS.find((i) => i.key === activeSection) ?? ALL_NAV_ITEMS[0];
 
   return (
-    <div className="space-y-6">
-      {/* Top KPI Cards (Real 0 counts when empty) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">
-            Operación Global DDC
-          </h1>
-          <p className="text-sm text-zinc-400">
-            Métricas reales agregadas de la plataforma (cero datos demo).
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          disabled={loading}
-          className="ddc-dark-focus inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-semibold text-zinc-100 hover:bg-white/10"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>Actualizar</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-white/10 bg-[#141720] p-4">
-          <p className="text-xs text-zinc-400">Tenants activos</p>
-          <p className="mt-1 font-display text-2xl font-bold text-white">
-            {metrics.tenantsCount}
-          </p>
-          <p className="text-[11px] text-zinc-500">
-            {metrics.suspendedTenantsCount} suspendidos
-          </p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#141720] p-4">
-          <p className="text-xs text-zinc-400">Suscripciones</p>
-          <p className="mt-1 font-display text-2xl font-bold text-white">
-            {metrics.activeSubsCount}
-          </p>
-          <p className="text-[11px] text-zinc-500">activas / prueba</p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#141720] p-4">
-          <p className="text-xs text-zinc-400">Prospectos</p>
-          <p className="mt-1 font-display text-2xl font-bold text-white">
-            {metrics.leadsCount}
-          </p>
-          <p className="text-[11px] text-zinc-500">/contacto + chat</p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#141720] p-4">
-          <p className="text-xs text-zinc-400">Tickets abiertos</p>
-          <p className="mt-1 font-display text-2xl font-bold text-white">
-            {metrics.openTicketsCount}
-          </p>
-          <p className="text-[11px] text-zinc-500">
-            {metrics.errorTicketsCount} con error reportado
-          </p>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-[#141720] p-4 col-span-2 sm:col-span-1">
-          <p className="text-xs text-zinc-400">Uso global</p>
-          <p className="mt-1 font-display text-2xl font-bold text-white">
-            {metrics.certsCount}
-          </p>
-          <p className="text-[11px] text-zinc-500">
-            certificados · {metrics.projectsCount} obras · {metrics.usersCount} usuarios
-          </p>
-        </div>
-      </div>
-
-      {feedback ? (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
-            feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-500/10 text-red-200'
-              : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-          }`}
-        >
-          {feedback.type === 'error' ? (
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      ) : null}
-
-      {/* Navigation Tabs */}
-      <div
-        role="tablist"
-        aria-label="Secciones de administración interna"
-        className="flex flex-wrap gap-2 border-b border-white/10 pb-3"
+    <div className="min-h-screen w-full bg-[#f4f5f7] text-zinc-900 lg:flex lg:h-screen lg:overflow-hidden">
+      {/* Desktop Left Sidebar (>=1024px) — Same sleek layout as AppShell */}
+      <aside
+        aria-label="Navegación de administración DDC"
+        className="hidden lg:flex lg:h-screen lg:w-[292px] lg:shrink-0 lg:flex-col border-r border-zinc-800 bg-[#121212] text-zinc-200"
       >
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.key)}
-              className={`ddc-dark-focus inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors sm:text-sm ${
-                active
-                  ? 'bg-[#ea580c] text-white'
-                  : 'border border-white/10 bg-[#141720] text-zinc-300 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{tab.label}</span>
-              <span className="rounded-full bg-black/25 px-2 py-0.5 font-mono text-[11px]">
-                {tab.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-400">
-          <Loader2 className="h-5 w-5 animate-spin text-amber-400" aria-hidden="true" />
-          <span>Cargando datos reales de la plataforma...</span>
-        </div>
-      ) : null}
-
-      {/* 1. TENANTS TAB */}
-      {!loading && activeTab === 'tenants' ? (
-        <div className="space-y-6">
-          <form
-            onSubmit={handleCreateTenant}
-            className="flex flex-col gap-3 rounded-xl border border-white/10 bg-[#141720] p-4 sm:flex-row sm:items-end"
+        <div className="flex h-[84px] shrink-0 items-center justify-center border-b border-zinc-800/90 px-3.5">
+          <button
+            type="button"
+            onClick={() => navigateSection('overview')}
+            className="ddc-dark-focus flex w-full items-center rounded-md text-left"
           >
-            <div className="flex-1">
-              <label htmlFor="new-tenant-name" className="block text-xs font-medium text-zinc-300">
-                Alta manual de organización (Tenant)
-              </label>
-              <input
-                id="new-tenant-name"
-                type="text"
-                required
-                value={newTenantName}
-                onChange={(e) => setNewTenantName(e.target.value)}
-                placeholder="Nombre comercial de constructora o laboratorio"
-                className="ddc-dark-focus mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3 text-sm text-white"
-              />
-            </div>
-            <div className="sm:w-56">
-              <label htmlFor="new-tenant-plan" className="block text-xs font-medium text-zinc-300">
-                Plan inicial
-              </label>
-              <select
-                id="new-tenant-plan"
-                value={newTenantPlan}
-                onChange={(e) => setNewTenantPlan(e.target.value)}
-                className="ddc-dark-focus mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3 text-sm text-white"
-              >
-                <option value="obra-esencial">Obra / Esencial</option>
-                <option value="supervision-pro">Supervisión Pro</option>
-                <option value="laboratorio-corporativo">Laboratorio & Corporativo</option>
-              </select>
-            </div>
-            <button
-              type="submit"
-              disabled={busy}
-              className="ddc-dark-focus inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#ea580c] px-4 text-sm font-semibold text-white hover:bg-[#c2410c]"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Dar de alta</span>
-            </button>
-          </form>
+            <DdcLogo variant="horizontal" size="lg" priority className="w-full" />
+          </button>
+        </div>
 
-          {tenants.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/15 bg-[#141720] p-10 text-center text-sm text-zinc-400">
-              No hay organizaciones registradas todavía (0).
-            </div>
-          ) : (
-            <>
-              {/* Mobile Cards (<1024px) */}
-              <div className="space-y-3 lg:hidden">
-                {tenants.map((t) => (
-                  <article
-                    key={`m-t-${t.id}`}
-                    className="rounded-xl border border-white/10 bg-[#141720] p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="font-semibold text-white">{t.name}</h2>
-                        <p className="text-xs text-zinc-400">Plan: {t.plan_name}</p>
-                      </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          t.status === 'active'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-red-500/20 text-red-300'
+        <nav className="ddc-scroll-dark min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3.5">
+          {ADMIN_NAV_GROUPS.map((group) => (
+            <div key={group.heading}>
+              <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                {group.heading}
+              </p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeSection === item.key;
+                  const badge = getBadgeCount(item.badgeKey);
+                  return (
+                    <li key={item.key}>
+                      <button
+                        type="button"
+                        onClick={() => navigateSection(item.key)}
+                        aria-current={active ? 'page' : undefined}
+                        className={`ddc-dark-focus flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                          active
+                            ? 'bg-orange-600 text-white shadow-sm'
+                            : 'text-zinc-300 hover:bg-zinc-800/90 hover:text-white'
                         }`}
                       >
-                        {t.status === 'active' ? 'Activo' : 'Suspendido'}
-                      </span>
-                    </div>
-                    <div className="flex gap-4 text-xs text-zinc-300">
-                      <span>Proyectos: {t.projects_count}</span>
-                      <span>Usuarios: {t.users_count}</span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleToggleTenantStatus(t)}
-                      className="ddc-dark-focus min-h-[44px] w-full rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-zinc-100 hover:bg-white/10"
-                    >
-                      {t.status === 'active' ? 'Suspender tenant' : 'Reactivar tenant'}
-                    </button>
-                  </article>
-                ))}
-              </div>
-
-              {/* Desktop Table (>=1024px) */}
-              <div className="hidden overflow-hidden rounded-xl border border-white/10 bg-[#141720] lg:block">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-white/10 bg-[#181c26] text-xs uppercase text-zinc-400">
-                      <th scope="col" className="px-5 py-3.5">Organización</th>
-                      <th scope="col" className="px-5 py-3.5">Plan</th>
-                      <th scope="col" className="px-5 py-3.5">Proyectos</th>
-                      <th scope="col" className="px-5 py-3.5">Usuarios</th>
-                      <th scope="col" className="px-5 py-3.5">Estado</th>
-                      <th scope="col" className="px-5 py-3.5 text-right">Acción</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10">
-                    {tenants.map((t) => (
-                      <tr key={`d-t-${t.id}`} className="hover:bg-white/[0.02]">
-                        <td className="px-5 py-3.5 font-semibold text-white">{t.name}</td>
-                        <td className="px-5 py-3.5 text-zinc-300">{t.plan_name}</td>
-                        <td className="px-5 py-3.5 font-mono text-zinc-200">{t.projects_count}</td>
-                        <td className="px-5 py-3.5 font-mono text-zinc-200">{t.users_count}</td>
-                        <td className="px-5 py-3.5">
+                        <span className="flex min-w-0 items-center gap-3">
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {badge !== null && badge > 0 ? (
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                              t.status === 'active'
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : 'bg-red-500/20 text-red-300'
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                              active
+                                ? 'bg-black/25 text-white'
+                                : 'bg-zinc-800 text-amber-400'
                             }`}
                           >
-                            {t.status === 'active' ? 'Activo' : 'Suspendido'}
+                            {badge}
                           </span>
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleToggleTenantStatus(t)}
-                            className="ddc-dark-focus min-h-[38px] rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-semibold text-zinc-100 hover:bg-white/10"
-                          >
-                            {t.status === 'active' ? 'Suspender' : 'Reactivar'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {/* Pinned Admin Profile Footer */}
+        <div className="shrink-0 space-y-3 border-t border-zinc-800 bg-[#121212] p-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-amber-400">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-white">
+                {adminProfile.fullName}
+              </p>
+              <p className="truncate font-mono text-[11px] uppercase text-amber-400">
+                {adminProfile.role}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch('/api/auth/logout', { method: 'POST' });
+              window.location.href = '/login';
+            }}
+            className="ddc-dark-focus flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Cerrar sesión</span>
+          </button>
         </div>
-      ) : null}
+      </aside>
 
-      {/* 2. SUBSCRIPTIONS TAB */}
-      {!loading && activeTab === 'subscriptions' ? (
-        subscriptions.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/15 bg-[#141720] p-10 text-center text-sm text-zinc-400">
-            No hay suscripciones registradas todavía (0).
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-hidden">
+        {/* Desktop Topbar (>=1024px) */}
+        <header className="hidden h-[84px] shrink-0 items-center justify-between gap-4 border-b border-zinc-800 bg-[#18181b] px-6 text-white lg:flex">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                scheduleIsOpen ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate text-xs font-bold uppercase tracking-wider text-zinc-300">
+              SOPORTE Y ADMINISTRACIÓN GLOBAL DDC ·{' '}
+              <span className="text-amber-400">{currentMeta.label}</span>
+            </span>
           </div>
-        ) : (
-          <div className="space-y-4">
-            {/* Mobile Cards */}
-            <div className="space-y-3 lg:hidden">
-              {subscriptions.map((sub) => (
-                <article
-                  key={`m-s-${sub.id}`}
-                  className="rounded-xl border border-white/10 bg-[#141720] p-4 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="font-semibold text-white">{sub.tenant_name}</h2>
-                      <p className="text-xs text-zinc-400">
-                        {sub.plan_name} · {sub.billing_cycle}
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                      {sub.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400">
-                    Vence: {new Date(sub.current_period_end).toLocaleDateString('es-MX')}
-                  </p>
-                  <input
-                    type="text"
-                    placeholder="Motivo de cambio auditado"
-                    value={subReasons[sub.id] ?? ''}
-                    onChange={(e) =>
-                      setSubReasons((prev) => ({ ...prev, [sub.id]: e.target.value }))
-                    }
-                    className="ddc-dark-focus min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3 text-xs text-white"
-                  />
-                  <select
-                    aria-label={`Estado suscripción ${sub.tenant_name}`}
-                    value={sub.status}
-                    disabled={busy}
-                    onChange={(e) =>
-                      handleUpdateSubscription(
-                        sub,
-                        e.target.value as AdminSubscription['status']
-                      )
-                    }
-                    className="ddc-dark-focus min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3 text-sm text-white"
-                  >
-                    <option value="trialing">trialing</option>
-                    <option value="active">active</option>
-                    <option value="past_due">past_due</option>
-                    <option value="paused">paused</option>
-                    <option value="canceled">canceled</option>
-                  </select>
-                </article>
-              ))}
-            </div>
 
-            {/* Desktop Table */}
-            <div className="hidden overflow-hidden rounded-xl border border-white/10 bg-[#141720] lg:block">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-white/10 bg-[#181c26] text-xs uppercase text-zinc-400">
-                    <th scope="col" className="px-5 py-3.5">Organización</th>
-                    <th scope="col" className="px-5 py-3.5">Plan / Ciclo</th>
-                    <th scope="col" className="px-5 py-3.5">Vencimiento</th>
-                    <th scope="col" className="px-5 py-3.5">Motivo (auditoría)</th>
-                    <th scope="col" className="px-5 py-3.5">Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {subscriptions.map((sub) => (
-                    <tr key={`d-s-${sub.id}`} className="hover:bg-white/[0.02]">
-                      <td className="px-5 py-3.5 font-semibold text-white">{sub.tenant_name}</td>
-                      <td className="px-5 py-3.5 text-zinc-300">
-                        {sub.plan_name} · <span className="font-mono text-xs">{sub.billing_cycle}</span>
-                      </td>
-                      <td className="px-5 py-3.5 font-mono text-xs text-zinc-300">
-                        {new Date(sub.current_period_end).toLocaleDateString('es-MX')}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <input
-                          type="text"
-                          aria-label={`Motivo para ${sub.tenant_name}`}
-                          placeholder="Motivo de cambio manual"
-                          value={subReasons[sub.id] ?? ''}
-                          onChange={(e) =>
-                            setSubReasons((prev) => ({ ...prev, [sub.id]: e.target.value }))
-                          }
-                          className="ddc-dark-focus min-h-[38px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-2.5 text-xs text-white"
-                        />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <select
-                          aria-label={`Cambiar estado ${sub.tenant_name}`}
-                          value={sub.status}
-                          disabled={busy}
-                          onChange={(e) =>
-                            handleUpdateSubscription(
-                              sub,
-                              e.target.value as AdminSubscription['status']
-                            )
-                          }
-                          className="ddc-dark-focus min-h-[38px] rounded-lg border border-white/15 bg-[#0f1115] px-2.5 text-xs font-semibold text-white"
-                        >
-                          <option value="trialing">trialing</option>
-                          <option value="active">active</option>
-                          <option value="past_due">past_due</option>
-                          <option value="paused">paused</option>
-                          <option value="canceled">canceled</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              className="ddc-dark-focus inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-3.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-700"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>Actualizar</span>
+            </button>
+            <Link
+              href="/dashboard"
+              className="ddc-dark-focus inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-3.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-700"
+            >
+              <span>Workspace</span>
+              <ExternalLink className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/"
+              className="ddc-dark-focus inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-orange-600 px-3.5 text-xs font-semibold text-white hover:bg-orange-700"
+            >
+              <span>Sitio público</span>
+            </Link>
+          </div>
+        </header>
+
+        {/* Mobile Top Chrome (<1024px) */}
+        <header className="border-b border-zinc-800 bg-[#121212] text-white lg:hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <button
+              type="button"
+              onClick={() => navigateSection('overview')}
+              className="ddc-dark-focus min-w-0 rounded-md text-left"
+            >
+              <DdcLogo variant="compact" subtitle="Consola /admin" priority />
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                aria-label="Actualizar datos"
+                className="ddc-dark-focus flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-zinc-800 text-zinc-200"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <Link
+                href="/"
+                className="ddc-dark-focus inline-flex min-h-[44px] items-center rounded-lg bg-orange-600 px-3 text-xs font-semibold text-white"
+              >
+                Sitio
+              </Link>
             </div>
           </div>
-        )
-      ) : null}
-
-      {/* 3. LEADS TAB */}
-      {!loading && activeTab === 'leads' ? (
-        leads.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/15 bg-[#141720] p-10 text-center text-sm text-zinc-400">
-            No hay prospectos captados desde /contacto ni Chat Público todavía (0).
+          <div className="flex items-center justify-between bg-[#1c1d22] px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <span className="truncate text-amber-400">{currentMeta.label}</span>
+            <span className="font-mono text-[10px]">{adminProfile.role}</span>
           </div>
-        ) : (
-          <div className="space-y-4">
-            {/* Mobile Cards */}
-            <div className="space-y-3 lg:hidden">
-              {leads.map((lead) => (
-                <article
-                  key={`m-l-${lead.source}-${lead.id}`}
-                  className="rounded-xl border border-white/10 bg-[#141720] p-4 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-mono text-[11px] text-amber-300">{lead.reference}</p>
-                      <h2 className="font-semibold text-white">{lead.full_name}</h2>
-                      <p className="text-xs text-zinc-400">
-                        {lead.organization || 'Sin empresa'} · {lead.email}
-                      </p>
-                    </div>
-                    <span className="rounded bg-white/10 px-2 py-0.5 text-[11px] text-zinc-300">
-                      {lead.source === 'contact' ? '/contacto' : 'Chat público'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-300">{lead.message}</p>
-                  <select
-                    aria-label={`Estado de prospecto ${lead.reference}`}
-                    value={lead.status}
-                    disabled={busy}
-                    onChange={(e) =>
-                      handleUpdateLeadStatus(
-                        lead,
-                        e.target.value as 'nuevo' | 'contactado' | 'cerrado'
-                      )
-                    }
-                    className="ddc-dark-focus min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3 text-sm text-white"
-                  >
-                    <option value="nuevo">nuevo</option>
-                    <option value="contactado">contactado</option>
-                    <option value="cerrado">cerrado</option>
-                  </select>
-                </article>
-              ))}
-            </div>
+        </header>
 
-            {/* Desktop Table */}
-            <div className="hidden overflow-hidden rounded-xl border border-white/10 bg-[#141720] lg:block">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-white/10 bg-[#181c26] text-xs uppercase text-zinc-400">
-                    <th scope="col" className="px-5 py-3.5">Referencia / Canal</th>
-                    <th scope="col" className="px-5 py-3.5">Prospecto</th>
-                    <th scope="col" className="px-5 py-3.5">Mensaje</th>
-                    <th scope="col" className="px-5 py-3.5">Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {leads.map((lead) => (
-                    <tr key={`d-l-${lead.source}-${lead.id}`} className="hover:bg-white/[0.02]">
-                      <td className="px-5 py-3.5">
-                        <p className="font-mono text-xs text-amber-300">{lead.reference}</p>
-                        <p className="text-xs text-zinc-400">
-                          {lead.source === 'contact' ? 'Formulario /contacto' : `Chat (${lead.source_route})`}
-                        </p>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="font-semibold text-white">{lead.full_name}</p>
-                        <p className="text-xs text-zinc-400">
-                          {lead.organization || 'Sin organización'} · {lead.email}
-                        </p>
-                      </td>
-                      <td className="max-w-md px-5 py-3.5 text-xs text-zinc-300">
-                        {lead.message}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <select
-                          aria-label={`Estado prospecto ${lead.reference}`}
-                          value={lead.status}
-                          disabled={busy}
-                          onChange={(e) =>
-                            handleUpdateLeadStatus(
-                              lead,
-                              e.target.value as 'nuevo' | 'contactado' | 'cerrado'
-                            )
-                          }
-                          className="ddc-dark-focus min-h-[38px] rounded-lg border border-white/15 bg-[#0f1115] px-2.5 text-xs font-semibold text-white"
-                        >
-                          <option value="nuevo">nuevo</option>
-                          <option value="contactado">contactado</option>
-                          <option value="cerrado">cerrado</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )
-      ) : null}
-
-      {/* 4. SUPPORT INBOX TAB */}
-      {!loading && activeTab === 'support' ? (
-        tickets.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/15 bg-[#141720] p-10 text-center text-sm text-zinc-400">
-            <Inbox className="mx-auto mb-2 h-6 w-6 text-zinc-500" aria-hidden="true" />
-            No hay tickets de soporte de cuentas todavía (0).
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="space-y-2.5 lg:col-span-5">
-              {tickets.map((t) => {
-                const selected = t.id === selectedTicketId;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTicketId(t.id)}
-                    className={`ddc-dark-focus w-full rounded-xl border p-4 text-left transition-colors ${
-                      selected
-                        ? 'border-[#ea580c] bg-[#191d28]'
-                        : 'border-white/10 bg-[#141720] hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold text-white">{t.subject}</p>
-                      <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-amber-300">
-                        {t.status}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-zinc-400">
-                      {t.tenant_name} · Ruta: <code className="text-zinc-200">{t.route_path}</code>
-                    </p>
-                    {t.project_name ? (
-                      <p className="mt-0.5 text-[11px] text-zinc-500">Obra: {t.project_name}</p>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="rounded-xl border border-white/10 bg-[#141720] p-5 lg:col-span-7">
-              {selectedTicket ? (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
-                    <div>
-                      <h2 className="font-display text-lg font-bold text-white">
-                        {selectedTicket.subject}
-                      </h2>
-                      <p className="mt-1 font-mono text-xs text-zinc-400">
-                        tenant_id: {selectedTicket.tenant_id} · route_path: {selectedTicket.route_path}
-                        {selectedTicket.project_id ? ` · project_id: ${selectedTicket.project_id}` : ''}
-                      </p>
-                      {selectedTicket.error_summary ? (
-                        <p className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-200">
-                          Error reportado: {selectedTicket.error_summary}
-                        </p>
-                      ) : null}
-                    </div>
-                    <select
-                      aria-label="Cambiar estado del ticket"
-                      value={selectedTicket.status}
-                      disabled={busy}
-                      onChange={(e) =>
-                        handleUpdateTicketStatus(
-                          selectedTicket.id,
-                          e.target.value as AdminSupportTicket['status']
-                        )
-                      }
-                      className="ddc-dark-focus min-h-[40px] rounded-lg border border-white/15 bg-[#0f1115] px-3 text-xs font-semibold text-white"
-                    >
-                      <option value="open">open</option>
-                      <option value="waiting_support">waiting_support</option>
-                      <option value="resolved">resolved</option>
-                      <option value="closed">closed</option>
-                    </select>
-                  </div>
-
-                  <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
-                    {selectedTicket.messages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`rounded-xl p-3 text-sm ${
-                          m.sender_type === 'support'
-                            ? 'ml-6 border border-[#ea580c]/40 bg-[#ea580c]/15 text-zinc-100'
-                            : 'mr-6 border border-white/10 bg-[#0f1115] text-zinc-200'
-                        }`}
-                      >
-                        <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                          {m.sender_type === 'support' ? 'Soporte DDC' : 'Usuario Tenant'} ·{' '}
-                          {new Date(m.created_at).toLocaleString('es-MX')}
-                        </p>
-                        <p className="whitespace-pre-wrap">{m.body}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <form onSubmit={handleSendSupportReply} className="space-y-2.5 pt-2">
-                    <label htmlFor="admin-support-reply" className="block text-xs font-medium text-zinc-300">
-                      Responder como Soporte Interno DDC
-                    </label>
-                    <textarea
-                      id="admin-support-reply"
-                      rows={3}
-                      required
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Escribe la respuesta técnica para el usuario..."
-                      className="ddc-dark-focus w-full rounded-lg border border-white/15 bg-[#0f1115] p-3 text-sm text-white"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy || !replyText.trim()}
-                      className="ddc-dark-focus inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#ea580c] px-4 text-sm font-semibold text-white hover:bg-[#c2410c] disabled:opacity-60"
-                    >
-                      <Send className="h-4 w-4" aria-hidden="true" />
-                      <span>Enviar respuesta</span>
-                    </button>
-                  </form>
-                </div>
-              ) : (
-                <p className="text-sm text-zinc-400">Selecciona un ticket para ver el hilo.</p>
-              )}
-            </div>
-          </div>
-        )
-      ) : null}
-
-      {/* 5. REPORTS & GLOBAL AUDIT TAB */}
-      {!loading && activeTab === 'audit' ? (
-        <div className="space-y-6">
-          <section className="space-y-3">
-            <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-amber-400" aria-hidden="true" />
-              <span>Errores reportados en tickets ({reportedErrors.length})</span>
-            </h2>
-            {reportedErrors.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/15 bg-[#141720] p-6 text-sm text-zinc-400">
-                Sin errores reportados en tickets (0).
+        {/* Scrollable Content Area */}
+        <div className="min-h-0 flex-1 lg:overflow-y-auto">
+          <main
+            id="main-content"
+            className="mx-auto w-full max-w-7xl space-y-5 px-4 py-5 pb-24 lg:px-8 lg:py-7 lg:pb-10"
+          >
+            {/* Section Title Header */}
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-4">
+              <div>
+                <h1 className="font-display text-2xl font-bold text-zinc-900">
+                  {currentMeta.label}
+                </h1>
+                <p className="mt-0.5 text-sm text-zinc-600">{currentMeta.description}</p>
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                {reportedErrors.map((err) => (
-                  <div
-                    key={err.id}
-                    className="rounded-xl border border-white/10 bg-[#141720] p-4 text-xs"
-                  >
-                    <p className="font-semibold text-white">{err.subject}</p>
-                    <p className="mt-1 text-red-300">{err.error_summary}</p>
-                    <p className="mt-1 font-mono text-zinc-500">
-                      route: {err.route_path} · tenant: {err.tenant_id}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+              {activeSection !== 'overview' ? (
+                <button
+                  type="button"
+                  onClick={() => navigateSection('overview')}
+                  className="min-h-[38px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                >
+                  ← Panel General
+                </button>
+              ) : null}
+            </div>
 
-          <section className="space-y-3">
-            <h2 className="font-display text-lg font-bold text-white">
-              Bitácora inmutable de acciones administrativas ({auditLogs.length})
-            </h2>
-            {auditLogs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/15 bg-[#141720] p-6 text-sm text-zinc-400">
-                Sin acciones administrativas registradas todavía (0).
+            {/* Feedback Banner */}
+            {feedback ? (
+              <div
+                role={feedback.type === 'error' ? 'alert' : 'status'}
+                className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
+                  feedback.type === 'error'
+                    ? 'border-red-300 bg-red-50 text-red-900'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                {feedback.type === 'error' ? (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                ) : (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                )}
+                <span>{feedback.text}</span>
+              </div>
+            ) : null}
+
+            {/* Active Section Content */}
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 py-20 text-sm text-zinc-500">
+                <Loader2 className="h-5 w-5 animate-spin text-orange-600" />
+                <span>Sincronizando datos reales de la plataforma DDC...</span>
               </div>
             ) : (
               <>
-                <div className="space-y-2.5 lg:hidden">
-                  {auditLogs.map((log) => (
-                    <article
-                      key={`m-aud-${log.id}`}
-                      className="rounded-xl border border-white/10 bg-[#141720] p-4 text-xs space-y-1"
-                    >
-                      <p className="font-mono text-amber-300">{log.action}</p>
-                      <p className="text-zinc-200">{log.actor_email}</p>
-                      <p className="text-zinc-400">
-                        {log.target_type}: {log.target_id}
-                      </p>
-                      {log.reason ? <p className="text-zinc-300">Motivo: {log.reason}</p> : null}
-                    </article>
-                  ))}
-                </div>
-                <div className="hidden overflow-hidden rounded-xl border border-white/10 bg-[#141720] lg:block">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-white/10 bg-[#181c26] uppercase text-zinc-400">
-                        <th scope="col" className="px-4 py-3">Fecha</th>
-                        <th scope="col" className="px-4 py-3">Actor</th>
-                        <th scope="col" className="px-4 py-3">Acción</th>
-                        <th scope="col" className="px-4 py-3">Objetivo</th>
-                        <th scope="col" className="px-4 py-3">Motivo</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {auditLogs.map((log) => (
-                        <tr key={`d-aud-${log.id}`}>
-                          <td className="px-4 py-3 font-mono text-zinc-400">
-                            {new Date(log.created_at).toLocaleString('es-MX')}
-                          </td>
-                          <td className="px-4 py-3 text-zinc-200">{log.actor_email}</td>
-                          <td className="px-4 py-3 font-mono text-amber-300">{log.action}</td>
-                          <td className="px-4 py-3 font-mono text-zinc-300">
-                            {log.target_type} ({log.target_id.slice(0, 8)}…)
-                          </td>
-                          <td className="px-4 py-3 text-zinc-300">{log.reason || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {activeSection === 'overview' && (
+                  <OverviewSection
+                    metrics={metrics}
+                    scheduleSummary={scheduleSummary}
+                    scheduleIsOpen={scheduleIsOpen}
+                    onNavigate={navigateSection}
+                  />
+                )}
+                {activeSection === 'tenants' && (
+                  <TenantsSection
+                    tenants={tenants}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'users' && (
+                  <UsersSection
+                    users={users}
+                    platformAdmins={platformAdmins}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'billing' && (
+                  <BillingSection
+                    tenants={tenants}
+                    subscriptions={subscriptions}
+                    invoices={invoices}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'coupons' && (
+                  <CouponsSection
+                    coupons={coupons}
+                    redemptions={redemptions}
+                    tenants={tenants}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'refunds' && (
+                  <RefundsSection
+                    refunds={refunds}
+                    tenants={tenants}
+                    invoices={invoices}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'support' && (
+                  <SupportSection
+                    tickets={tickets}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'leads' && (
+                  <LeadsSection
+                    leads={leads}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'emails' && (
+                  <EmailsSection
+                    logs={emailLogs}
+                    providerStatus={emailProvider}
+                    users={users}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'schedule' && (
+                  <ScheduleSection
+                    windows={scheduleWindows}
+                    onlineSlaText={onlineSlaText}
+                    offlineSlaText={offlineSlaText}
+                    scheduleSummary={scheduleSummary}
+                    scheduleIsOpen={scheduleIsOpen}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'banners' && (
+                  <BannersSection
+                    banners={banners}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'legal' && (
+                  <LegalSection
+                    terms={legalTerms}
+                    privacy={legalPrivacy}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'system' && (
+                  <SystemAuditSection
+                    settings={platformSettings}
+                    auditLogs={auditLogs}
+                    reportedErrors={reportedErrors}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
               </>
             )}
-          </section>
+          </main>
         </div>
-      ) : null}
+      </div>
+
+      {/* Mobile Bottom Navigation (<1024px) */}
+      <nav
+        aria-label="Navegación móvil de administración"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-zinc-800 bg-[#121212] text-zinc-400 lg:hidden"
+      >
+        {MOBILE_BOTTOM_KEYS.map((key) => {
+          const item = ALL_NAV_ITEMS.find((i) => i.key === key)!;
+          const Icon = item.icon;
+          const active = activeSection === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => navigateSection(key)}
+              aria-current={active ? 'page' : undefined}
+              className={`ddc-dark-focus flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium ${
+                active ? 'text-orange-500' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              <span className="truncate">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen(true)}
+          aria-expanded={mobileMoreOpen}
+          aria-label="Abrir todas las secciones de administración"
+          className="ddc-dark-focus flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium text-zinc-400 hover:text-white"
+        >
+          <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+          <span>Más</span>
+        </button>
+      </nav>
+
+      {/* Mobile "Más" Drawer */}
+      {mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/60 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Todas las secciones de /admin"
+        >
+          <div className="max-h-[82vh] w-full overflow-y-auto rounded-t-2xl border-t border-zinc-700 bg-[#18181b] p-5 text-white">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <span className="text-sm font-bold uppercase tracking-wider text-amber-400">
+                Módulos de Administración
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                aria-label="Cerrar menú"
+                className="ddc-dark-focus flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-zinc-800 text-zinc-200"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-4">
+              {ADMIN_NAV_GROUPS.map((group) => (
+                <div key={group.heading} className="space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    {group.heading}
+                  </p>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeSection === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => navigateSection(item.key)}
+                        className={`flex min-h-[48px] w-full items-center gap-3 rounded-lg px-4 text-sm font-semibold ${
+                          active
+                            ? 'bg-orange-600 text-white'
+                            : 'bg-zinc-900 text-zinc-100 hover:bg-zinc-800'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

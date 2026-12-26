@@ -31,16 +31,34 @@ export async function POST(request: Request) {
   const { sample_id, verdict, parent_certificate_id } = parsed.data;
 
   // Enforce paid subscription requirement: QR certificate issuance is disabled during the 7-day free trial
+  // Founders (organization.is_founder or profile.is_founder) bypass subscription restrictions completely.
   const subReader = createSupabaseAdminClient() ?? supabase;
-  const { data: latestSub } = await subReader
-    .from('subscriptions')
-    .select('status, current_period_end')
-    .eq('tenant_id', profile.tenant_id)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [{ data: latestSub }, { data: orgFounder }, { data: profileFounder }] = await Promise.all([
+    subReader
+      .from('subscriptions')
+      .select('status, current_period_end')
+      .eq('tenant_id', profile.tenant_id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    subReader
+      .from('organizations')
+      .select('is_founder')
+      .eq('id', profile.tenant_id)
+      .maybeSingle(),
+    subReader
+      .from('profiles')
+      .select('is_founder')
+      .eq('id', profile.id)
+      .maybeSingle(),
+  ]);
 
-  if (!latestSub || latestSub.status !== 'active') {
+  const isFounder = Boolean(
+    (orgFounder as { is_founder?: boolean } | null)?.is_founder ||
+      (profileFounder as { is_founder?: boolean } | null)?.is_founder
+  );
+
+  if (!isFounder && (!latestSub || latestSub.status !== 'active')) {
     return NextResponse.json(
       {
         error:
