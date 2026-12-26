@@ -1,0 +1,482 @@
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { getSupabaseConfig } from '@/lib/supabase/config';
+import type {
+  CertificateRecord,
+  ConcreteSpecimenRecord,
+  DashboardMetrics,
+  NonConformityRecord,
+  ProjectFrontRecord,
+  ProjectRecord,
+  PublicCertificateVerification,
+  SampleRecord,
+  SoilTestRecord,
+  UserProfile,
+} from '@/lib/domain/types';
+
+export interface WorkspaceContextData {
+  supabaseConfigured: boolean;
+  authenticated: boolean;
+  userEmail: string | null;
+  invitedTenantId: string | null;
+  profile: UserProfile | null;
+  projects: ProjectRecord[];
+  fronts: ProjectFrontRecord[];
+}
+
+export const EMPTY_DASHBOARD_METRICS: DashboardMetrics = {
+  totalInspections: 0,
+  completedInspections: 0,
+  complianceRatePct: 0,
+  openRncCount: 0,
+  inProgressRncCount: 0,
+  inReviewRncCount: 0,
+  criticalAlertsCount: 0,
+  concreteTestsCount: 0,
+  avgConcreteStrengthMpa: 0,
+  soilTestsCount: 0,
+  avgSoilCompactionPct: 0,
+  qualityIndexPct: 0,
+  targetQualityIndexPct: 95,
+  certificatesCount: 0,
+};
+
+export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
+  const { isConfigured } = getSupabaseConfig();
+  if (!isConfigured) {
+    return {
+      supabaseConfigured: false,
+      authenticated: false,
+      userEmail: null,
+      invitedTenantId: null,
+      profile: null,
+      projects: [],
+      fronts: [],
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return {
+      supabaseConfigured: false,
+      authenticated: false,
+      userEmail: null,
+      invitedTenantId: null,
+      profile: null,
+      projects: [],
+      fronts: [],
+    };
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      supabaseConfigured: true,
+      authenticated: false,
+      userEmail: null,
+      invitedTenantId: null,
+      profile: null,
+      projects: [],
+      fronts: [],
+    };
+  }
+
+  const invitedTenantId =
+    typeof user.user_metadata?.invited_tenant_id === 'string'
+      ? user.user_metadata.invited_tenant_id
+      : null;
+
+  const { data: profileRow } = await supabase
+    .from('profiles')
+    .select('id, tenant_id, full_name, role, phone, is_active, organizations(name)')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  const orgJoin = profileRow?.organizations as { name?: string } | Array<{ name?: string }> | null | undefined;
+  const organizationName = Array.isArray(orgJoin) ? orgJoin[0]?.name ?? null : orgJoin?.name ?? null;
+
+  const profile: UserProfile | null = profileRow
+    ? {
+        id: profileRow.id,
+        tenant_id: profileRow.tenant_id,
+        organization_name: organizationName,
+        full_name: profileRow.full_name,
+        role: profileRow.role,
+        phone: profileRow.phone,
+        is_active: profileRow.is_active,
+      }
+    : null;
+
+  const [{ data: projectsData }, { data: frontsData }] = await Promise.all([
+    supabase
+      .from('projects')
+      .select('id, tenant_id, code, client_name, name, location, target_fc_kg_cm2, min_compaction_pct, target_quality_index_pct, status, created_at')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('project_fronts')
+      .select('id, tenant_id, project_id, code, name, sector, responsible_name, is_active, created_at, projects(name)')
+      .order('created_at', { ascending: false }),
+  ]);
+
+  const projects: ProjectRecord[] = (projectsData ?? []).map((p) => ({
+    ...p,
+    target_fc_kg_cm2: Number(p.target_fc_kg_cm2),
+    min_compaction_pct: Number(p.min_compaction_pct),
+    target_quality_index_pct: Number(p.target_quality_index_pct),
+  }));
+
+  const fronts: ProjectFrontRecord[] = (frontsData ?? []).map((f) => {
+    const proj = f.projects as { name?: string } | Array<{ name?: string }> | null | undefined;
+    const projectName = Array.isArray(proj) ? proj[0]?.name : proj?.name;
+    return {
+      id: f.id,
+      tenant_id: f.tenant_id,
+      project_id: f.project_id,
+      project_name: projectName,
+      code: f.code,
+      name: f.name,
+      sector: f.sector,
+      responsible_name: f.responsible_name,
+      is_active: f.is_active,
+      created_at: f.created_at,
+    };
+  });
+
+  return {
+    supabaseConfigured: true,
+    authenticated: true,
+    userEmail: user.email ?? null,
+    invitedTenantId,
+    profile,
+    projects,
+    fronts,
+  };
+}
+
+export async function getSamples(): Promise<SampleRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('samples')
+    .select(
+      'id, tenant_id, project_id, front_id, folio, type, element_name, control_type, location_detail, status, verdict, sampled_at, gps_lat, gps_lng, delivery_ticket, supplier_name, slump_cm, temperature_c, evidence_url, notes, inspector_name, created_at, projects(name), project_fronts(name)'
+    )
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  return (data ?? []).map((row) => {
+    const proj = row.projects as { name?: string } | Array<{ name?: string }> | null | undefined;
+    const front = row.project_fronts as { name?: string } | Array<{ name?: string }> | null | undefined;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      project_id: row.project_id,
+      project_name: Array.isArray(proj) ? proj[0]?.name : proj?.name,
+      front_id: row.front_id,
+      front_name: Array.isArray(front) ? front[0]?.name ?? null : front?.name ?? null,
+      folio: row.folio,
+      type: row.type,
+      element_name: row.element_name,
+      control_type: row.control_type,
+      location_detail: row.location_detail,
+      status: row.status,
+      verdict: row.verdict,
+      sampled_at: row.sampled_at,
+      gps_lat: row.gps_lat !== null ? Number(row.gps_lat) : null,
+      gps_lng: row.gps_lng !== null ? Number(row.gps_lng) : null,
+      delivery_ticket: row.delivery_ticket,
+      supplier_name: row.supplier_name,
+      slump_cm: row.slump_cm !== null ? Number(row.slump_cm) : null,
+      temperature_c: row.temperature_c !== null ? Number(row.temperature_c) : null,
+      evidence_url: row.evidence_url,
+      notes: row.notes,
+      inspector_name: row.inspector_name,
+      created_at: row.created_at,
+    };
+  });
+}
+
+export async function getConcreteSpecimens(): Promise<ConcreteSpecimenRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('concrete_specimens')
+    .select(
+      'id, tenant_id, sample_id, specimen_code, age_days, scheduled_break_date, tested_at, diameter_cm, target_fc_kg_cm2, load_kn, area_cm2, result_fc_kg_cm2, result_pct_fc, pass, machine_id, notes, created_at, samples(folio, status)'
+    )
+    .order('scheduled_break_date', { ascending: true })
+    .limit(100);
+
+  return (data ?? []).map((row) => {
+    const sample = row.samples as { folio?: string; status?: SampleRecord['status'] } | Array<{ folio?: string; status?: SampleRecord['status'] }> | null | undefined;
+    const s = Array.isArray(sample) ? sample[0] : sample;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      sample_id: row.sample_id,
+      sample_folio: s?.folio,
+      sample_status: s?.status,
+      specimen_code: row.specimen_code,
+      age_days: Number(row.age_days),
+      scheduled_break_date: row.scheduled_break_date,
+      tested_at: row.tested_at,
+      diameter_cm: Number(row.diameter_cm),
+      target_fc_kg_cm2: Number(row.target_fc_kg_cm2),
+      load_kn: row.load_kn !== null ? Number(row.load_kn) : null,
+      area_cm2: Number(row.area_cm2),
+      result_fc_kg_cm2: row.result_fc_kg_cm2 !== null ? Number(row.result_fc_kg_cm2) : null,
+      result_pct_fc: row.result_pct_fc !== null ? Number(row.result_pct_fc) : null,
+      pass: row.pass,
+      machine_id: row.machine_id,
+      notes: row.notes,
+      created_at: row.created_at,
+    };
+  });
+}
+
+export async function getSoilTests(): Promise<SoilTestRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('soil_tests')
+    .select(
+      'id, tenant_id, sample_id, layer_name, station_chainage, proctor_ref_code, pvsm_lab_kg_m3, optimal_moisture_pct, field_pvs_kg_m3, field_moisture_pct, min_compaction_pct, compaction_pct, pass, tested_at, notes, created_at, samples(folio, status)'
+    )
+    .order('tested_at', { ascending: false })
+    .limit(100);
+
+  return (data ?? []).map((row) => {
+    const sample = row.samples as { folio?: string; status?: SampleRecord['status'] } | Array<{ folio?: string; status?: SampleRecord['status'] }> | null | undefined;
+    const s = Array.isArray(sample) ? sample[0] : sample;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      sample_id: row.sample_id,
+      sample_folio: s?.folio,
+      sample_status: s?.status,
+      layer_name: row.layer_name,
+      station_chainage: row.station_chainage,
+      proctor_ref_code: row.proctor_ref_code,
+      pvsm_lab_kg_m3: Number(row.pvsm_lab_kg_m3),
+      optimal_moisture_pct: row.optimal_moisture_pct !== null ? Number(row.optimal_moisture_pct) : null,
+      field_pvs_kg_m3: Number(row.field_pvs_kg_m3),
+      field_moisture_pct: row.field_moisture_pct !== null ? Number(row.field_moisture_pct) : null,
+      min_compaction_pct: Number(row.min_compaction_pct),
+      compaction_pct: Number(row.compaction_pct),
+      pass: Boolean(row.pass),
+      tested_at: row.tested_at,
+      notes: row.notes,
+      created_at: row.created_at,
+    };
+  });
+}
+
+export async function getNonConformities(): Promise<NonConformityRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('non_conformities')
+    .select(
+      'id, tenant_id, project_id, front_id, sample_id, code, title, description, severity, status, root_cause, corrective_action, closure_evidence_url, assigned_to, closed_at, created_at, projects(name), project_fronts(name), samples(folio)'
+    )
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  return (data ?? []).map((row) => {
+    const proj = row.projects as { name?: string } | Array<{ name?: string }> | null | undefined;
+    const front = row.project_fronts as { name?: string } | Array<{ name?: string }> | null | undefined;
+    const sample = row.samples as { folio?: string } | Array<{ folio?: string }> | null | undefined;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      project_id: row.project_id,
+      project_name: Array.isArray(proj) ? proj[0]?.name : proj?.name,
+      front_id: row.front_id,
+      front_name: Array.isArray(front) ? front[0]?.name ?? null : front?.name ?? null,
+      sample_id: row.sample_id,
+      sample_folio: Array.isArray(sample) ? sample[0]?.folio ?? null : sample?.folio ?? null,
+      code: row.code,
+      title: row.title,
+      description: row.description,
+      severity: row.severity,
+      status: row.status,
+      root_cause: row.root_cause,
+      corrective_action: row.corrective_action,
+      closure_evidence_url: row.closure_evidence_url,
+      assigned_to: row.assigned_to,
+      closed_at: row.closed_at,
+      created_at: row.created_at,
+    };
+  });
+}
+
+export async function getCertificates(): Promise<CertificateRecord[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('certificates')
+    .select(
+      'id, tenant_id, project_id, sample_id, certificate_code, version, parent_certificate_id, superseded_by_id, verdict, canonical_payload, sha256_hash, verify_token, status, revocation_reason, issued_by_name, issued_at, projects(name), samples(folio, type)'
+    )
+    .order('issued_at', { ascending: false })
+    .limit(100);
+
+  return (data ?? []).map((row) => {
+    const proj = row.projects as { name?: string } | Array<{ name?: string }> | null | undefined;
+    const sample = row.samples as { folio?: string; type?: SampleRecord['type'] } | Array<{ folio?: string; type?: SampleRecord['type'] }> | null | undefined;
+    const s = Array.isArray(sample) ? sample[0] : sample;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      project_id: row.project_id,
+      project_name: Array.isArray(proj) ? proj[0]?.name : proj?.name,
+      sample_id: row.sample_id,
+      sample_folio: s?.folio,
+      sample_type: s?.type,
+      certificate_code: row.certificate_code,
+      version: Number(row.version),
+      parent_certificate_id: row.parent_certificate_id,
+      superseded_by_id: row.superseded_by_id,
+      verdict: row.verdict,
+      canonical_payload: (row.canonical_payload ?? {}) as Record<string, unknown>,
+      sha256_hash: row.sha256_hash,
+      verify_token: row.verify_token,
+      status: row.status,
+      revocation_reason: row.revocation_reason,
+      issued_by_name: row.issued_by_name,
+      issued_at: row.issued_at,
+    };
+  });
+}
+
+export async function getTenantProfiles(): Promise<UserProfile[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, tenant_id, full_name, role, phone, is_active')
+    .order('created_at', { ascending: true });
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    tenant_id: row.tenant_id,
+    organization_name: null,
+    full_name: row.full_name,
+    role: row.role,
+    phone: row.phone,
+    is_active: row.is_active,
+  }));
+}
+
+export async function getDashboardData() {
+  const [samples, concreteSpecimens, soilTests, rncs, certificates] = await Promise.all([
+    getSamples(),
+    getConcreteSpecimens(),
+    getSoilTests(),
+    getNonConformities(),
+    getCertificates(),
+  ]);
+
+  const totalInspections = samples.length;
+  const completedInspections = samples.filter((s) => s.status === 'certified').length;
+  const complianceRatePct =
+    totalInspections > 0
+      ? Math.round((completedInspections / totalInspections) * 1000) / 10
+      : 0;
+
+  const openRncs = rncs.filter((r) => r.status !== 'closed');
+  const inProgressRncCount = openRncs.filter((r) => r.status === 'in_progress').length;
+  const inReviewRncCount = openRncs.filter((r) => r.status === 'in_review').length;
+  const criticalAlertsCount = openRncs.filter(
+    (r) => r.severity === 'critical' || r.severity === 'high'
+  ).length;
+
+  const testedConcrete = concreteSpecimens.filter((c) => c.result_fc_kg_cm2 !== null);
+  const avgConcreteStrengthMpa =
+    testedConcrete.length > 0
+      ? Math.round(
+          (testedConcrete.reduce((sum, c) => sum + (c.result_fc_kg_cm2 ?? 0) * 0.0980665, 0) /
+            testedConcrete.length) *
+            10
+        ) / 10
+      : 0;
+
+  const avgSoilCompactionPct =
+    soilTests.length > 0
+      ? Math.round(
+          (soilTests.reduce((sum, t) => sum + t.compaction_pct, 0) / soilTests.length) * 10
+        ) / 10
+      : 0;
+
+  const passedTests =
+    testedConcrete.filter((c) => c.pass === true).length +
+    soilTests.filter((t) => t.pass === true).length;
+  const totalEvaluatedTests = testedConcrete.length + soilTests.length;
+  const qualityIndexPct =
+    totalEvaluatedTests > 0
+      ? Math.round((passedTests / totalEvaluatedTests) * 1000) / 10
+      : 0;
+
+  const metrics: DashboardMetrics = {
+    totalInspections,
+    completedInspections,
+    complianceRatePct,
+    openRncCount: openRncs.length,
+    inProgressRncCount,
+    inReviewRncCount,
+    criticalAlertsCount,
+    concreteTestsCount: concreteSpecimens.length,
+    avgConcreteStrengthMpa,
+    soilTestsCount: soilTests.length,
+    avgSoilCompactionPct,
+    qualityIndexPct,
+    targetQualityIndexPct: 95,
+    certificatesCount: certificates.length,
+  };
+
+  return {
+    metrics,
+    recentSamples: samples.slice(0, 6),
+    openRncs: openRncs.slice(0, 5),
+    upcomingSpecimens: concreteSpecimens.filter((c) => !c.tested_at).slice(0, 5),
+  };
+}
+
+export async function verifyCertificatePublic(
+  token: string
+): Promise<{
+  configured: boolean;
+  record: PublicCertificateVerification | null;
+}> {
+  const { isConfigured } = getSupabaseConfig();
+  if (!isConfigured) {
+    return { configured: false, record: null };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { configured: false, record: null };
+  }
+
+  const { data, error } = await supabase.rpc('verify_certificate_by_token', {
+    p_token: token,
+  });
+
+  if (error || !data || (Array.isArray(data) && data.length === 0)) {
+    return { configured: true, record: null };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    configured: true,
+    record: row as PublicCertificateVerification,
+  };
+}

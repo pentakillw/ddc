@@ -1,0 +1,290 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  FileBadge2,
+  Download,
+  ExternalLink,
+  ShieldCheck,
+  GitBranch,
+  Plus,
+} from 'lucide-react';
+import { StatusBadge, verdictToTone } from '@/components/ui/status-badge';
+import { EmptyState } from '@/components/ui/empty-state';
+import { SAMPLE_VERDICT_LABELS } from '@/lib/domain/qc-calculations';
+import type { CertificateRecord, SampleRecord } from '@/lib/domain/types';
+
+interface CertificatesClientProps {
+  initialCertificates: CertificateRecord[];
+  samples: SampleRecord[];
+}
+
+export function CertificatesClient({
+  initialCertificates,
+  samples,
+}: CertificatesClientProps) {
+  const router = useRouter();
+  const [certs, setCerts] = useState(initialCertificates);
+  const [sampleId, setSampleId] = useState(
+    samples.find((s) => s.status === 'pending_review')?.id ?? samples[0]?.id ?? ''
+  );
+  const [verdict, setVerdict] = useState<'approved' | 'approved_with_observations' | 'rejected'>(
+    'approved'
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+
+  const eligibleSamples = samples.filter(
+    (s) => s.status === 'pending_review' || s.status === 'certified'
+  );
+
+  async function handleIssue(e: React.FormEvent, parentCertId?: string, overrideSampleId?: string) {
+    e.preventDefault();
+    setSubmitting(true);
+    setFeedback(null);
+
+    try {
+      const res = await fetch('/api/certificates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sample_id: overrideSampleId ?? sampleId,
+          verdict,
+          parent_certificate_id: parentCertId ?? null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', message: json.error || 'No se pudo emitir el certificado.' });
+      } else {
+        setCerts((prev) => [json.data, ...prev]);
+        setFeedback({
+          type: 'success',
+          message: `Certificado ${json.data.certificate_code} (v${json.data.version}) sellado con SHA-256.`,
+        });
+        router.refresh();
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'Error de red al emitir certificado.' });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wider text-orange-600">
+          MÓDULO M6 · SELLADO CRIPTOGRÁFICO INMUTABLE
+        </p>
+        <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
+          Certificados con SHA-256 y QR ({certs.length})
+        </h1>
+      </div>
+
+      {feedback && (
+        <div
+          role="alert"
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+            feedback.type === 'error'
+              ? 'border-red-200 bg-red-50 text-red-900'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          }`}
+        >
+          {feedback.message}
+        </div>
+      )}
+
+      {/* Emit Form */}
+      <form
+        onSubmit={(e) => handleIssue(e)}
+        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+      >
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5 text-orange-600" aria-hidden="true" />
+          <h2 className="text-lg font-bold text-slate-900">
+            Emitir Certificado Inmutable (JSON Canónico + SHA-256 + PDF/QR)
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label htmlFor="cert-sample" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+              Muestreo Listo para Revisión o Enmienda *
+            </label>
+            <select
+              id="cert-sample"
+              required
+              value={sampleId}
+              onChange={(e) => setSampleId(e.target.value)}
+              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+            >
+              <option value="">
+                {eligibleSamples.length > 0
+                  ? 'Selecciona un muestreo'
+                  : 'No hay muestreos en Pendiente de Revisión'}
+              </option>
+              {eligibleSamples.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.folio} — {s.element_name} ({s.status === 'certified' ? 'Revisión v2+' : 'Emisión v1'})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="cert-verdict" className="block text-xs font-bold uppercase text-slate-700 mb-1">
+              Dictamen Final *
+            </label>
+            <select
+              id="cert-verdict"
+              value={verdict}
+              onChange={(e) =>
+                setVerdict(e.target.value as 'approved' | 'approved_with_observations' | 'rejected')
+              }
+              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+            >
+              <option value="approved">Aprobado</option>
+              <option value="approved_with_observations">Con Observaciones</option>
+              <option value="rejected">No Conforme (Rechazado)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-600">
+            Al emitir, los datos del muestreo quedan bloqueados (solo lectura). Cualquier corrección
+            posterior generará una revisión trazable v2+.
+          </p>
+          <button
+            type="submit"
+            disabled={submitting || !sampleId}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>{submitting ? 'Sellando SHA-256...' : 'Emitir Certificado'}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* Certificates List: Mobile Cards & Desktop Table */}
+      {certs.length === 0 ? (
+        <EmptyState
+          icon={<FileBadge2 className="h-6 w-6" />}
+          title="0 certificados emitidos"
+          description="Cuando un muestreo complete sus ensayos y pase a Pendiente de Revisión, podrás emitir su certificado PDF con sello SHA-256 y QR público."
+          ctaLabel="Revisar inspecciones"
+          ctaHref="/inspections"
+        />
+      ) : (
+        <>
+          <div className="space-y-3 lg:hidden">
+            {certs.map((cert) => (
+              <article key={cert.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-sm font-bold text-slate-900">
+                      {cert.certificate_code} (v{cert.version})
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {cert.project_name || 'Obra'} · Emitido por {cert.issued_by_name}
+                    </p>
+                  </div>
+                  <StatusBadge
+                    label={SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict}
+                    tone={verdictToTone(cert.verdict)}
+                  />
+                </div>
+                <p className="font-mono text-xs text-slate-600 break-all">
+                  SHA-256: {cert.sha256_hash.slice(0, 24)}…
+                </p>
+                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                  <a
+                    href={`/api/certificates/${cert.id}/pdf`}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>PDF</span>
+                  </a>
+                  <Link
+                    href={`/verify/${cert.verify_token}`}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Verificar QR</span>
+                  </Link>
+                  {cert.status === 'valid' && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={(e) => handleIssue(e, cert.id, cert.sample_id)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                    >
+                      <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Revisión v{cert.version + 1}</span>
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden lg:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                <tr>
+                  <th scope="col" className="px-4 py-3">Certificado / Versión</th>
+                  <th scope="col" className="px-4 py-3">Huella SHA-256</th>
+                  <th scope="col" className="px-4 py-3">Dictamen</th>
+                  <th scope="col" className="px-4 py-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {certs.map((cert) => (
+                  <tr key={cert.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3.5">
+                      <p className="font-mono font-bold text-slate-900">
+                        {cert.certificate_code} <span className="text-orange-600">v{cert.version}</span>
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        {cert.project_name || 'Obra'} · {cert.issued_by_name}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5 font-mono text-xs text-slate-700">
+                      {cert.sha256_hash.slice(0, 16)}…
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge
+                        label={SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict}
+                        tone={verdictToTone(cert.verdict)}
+                      />
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <a
+                          href={`/api/certificates/${cert.id}/pdf`}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>PDF</span>
+                        </a>
+                        <Link
+                          href={`/verify/${cert.verify_token}`}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Verificar</span>
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

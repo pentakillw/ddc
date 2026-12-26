@@ -1,0 +1,38 @@
+import React from 'react';
+import { AppShell } from '@/components/layout/app-shell';
+import { CompleteProfileCard } from '@/components/auth/complete-profile-card';
+import { getWorkspaceContext } from '@/lib/data/queries';
+
+export const dynamic = 'force-dynamic';
+
+export default async function WorkspaceLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const ctx = await getWorkspaceContext();
+
+  const needsOnboarding = ctx.authenticated && !ctx.profile;
+
+  return (
+    <AppShell
+      supabaseConfigured={ctx.supabaseConfigured}
+      authenticated={ctx.authenticated}
+      userEmail={ctx.userEmail}
+      profile={ctx.profile}
+      projects={ctx.projects}
+      fronts={ctx.fronts}
+    >
+      {needsOnboarding ? (
+        <div className="py-6 sm:py-10">
+          <CompleteProfileCard
+            userEmail={ctx.userEmail ?? ''}
+            invitedTenantId={ctx.invitedTenantId}
+          />
+        </div>
+      ) : (
+        children
+      )}
+    </AppShell>
+  );
+}

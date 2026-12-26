@@ -1,0 +1,40 @@
+{
+  "skills": {
+    "database-migrations-sql-migrations": {
+      "commit": "45678770bf069ea32d8d3bbed34496e2ce6f1c74",
+      "computedHash": "45ab9cae744c8ed5144489b8cd5998ef331173493e03d2f8cded27104ad453cb",
+      "skillPath": "skills/database-migrations-sql-migrations/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "playwright-best-practices": {
+      "commit": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
+      "computedHash": "111e9d3e9d63dea34814120fb6583c0b28ee45371662801d8e8d8bdf4b05dcb0",
+      "skillPath": "playwright-best-practices/SKILL.md",
+      "source": "currents-dev/playwright-best-practices-skill",
+      "sourceType": "github"
+    },
+    "playwright-cli": {
+      "commit": "e21cc1fbaaff0f57dedc4e1a07f174978f729403",
+      "computedHash": "96f6387ae279535deef88f8cb397c60b5bc4a3902c7f987e1b44920f746cd277",
+      "skillPath": "skills/playwright-cli/SKILL.md",
+      "source": "microsoft/playwright-cli",
+      "sourceType": "github"
+    },
+    "supabase-audit-rls": {
+      "commit": "0f9612276b49f241584f9d779767e35ae519875a",
+      "computedHash": "690345b90217d9f5c24c3c868fd0d2aef783da326904ab89a0433b269e10831b",
+      "skillPath": "skills/audit-api/supabase-audit-rls/SKILL.md",
+      "source": "yoanbernabeu/supabase-pentest-skills",
+      "sourceType": "github"
+    },
+    "wcag-audit-patterns": {
+      "commit": "6bd882757248cbe78282d8625b61fec169bf3045",
+      "computedHash": "4a1435d5b31e5f4ef3912ccf694f724698ed946fa642fe7d564691a1fdc7dd97",
+      "skillPath": "plugins/accessibility-compliance/skills/wcag-audit-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

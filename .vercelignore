@@ -1,0 +1,17 @@
+# Source docs, raw high-res logos, and raw photos (optimized assets live in public/images)
+Docs
+.agents
+
+# Local test artifacts & reports
+tests
+test-results
+playwright-report
+.playwright-cli
+
+# Local secrets & build caches
+.env
+.env*.local
+.next
+node_modules
+*.tsbuildinfo
+*.log
