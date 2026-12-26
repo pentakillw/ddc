@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   GitBranch,
   Plus,
+  Lock,
+  CreditCard,
 } from 'lucide-react';
 import { StatusBadge, verdictToTone } from '@/components/ui/status-badge';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -19,11 +21,17 @@ import type { CertificateRecord, SampleRecord } from '@/lib/domain/types';
 interface CertificatesClientProps {
   initialCertificates: CertificateRecord[];
   samples: SampleRecord[];
+  canIssueQrCertificates?: boolean;
+  trialDaysRemaining?: number;
+  isTrial?: boolean;
 }
 
 export function CertificatesClient({
   initialCertificates,
   samples,
+  canIssueQrCertificates = false,
+  trialDaysRemaining = 0,
+  isTrial = true,
 }: CertificatesClientProps) {
   const router = useRouter();
   const [certs, setCerts] = useState(initialCertificates);
@@ -97,10 +105,46 @@ export function CertificatesClient({
         </div>
       )}
 
+      {/* Trial / Unpaid Subscription Lock Card */}
+      {!canIssueQrCertificates && (
+        <div
+          role="region"
+          aria-label="Activación requerida para Certificados QR"
+          className="rounded-xl border border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50/70 p-5 shadow-sm"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-600/10 text-orange-700 border border-orange-600/20">
+                <Lock className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Certificados SHA-256 con QR bloqueados en tu prueba gratuita de 7 días
+                </h2>
+                <p className="text-sm text-slate-700">
+                  {isTrial && trialDaysRemaining > 0
+                    ? `Te quedan ${trialDaysRemaining} ${trialDaysRemaining === 1 ? 'día' : 'días'} de prueba para explorar proyectos, inspecciones, ensayos y RNC. Para emitir certificados oficiales PDF con huella SHA-256 y verificación QR pública, activa un plan de pago.`
+                    : 'Para emitir certificados oficiales PDF con huella SHA-256 y verificación QR pública, activa un plan de suscripción.'}
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/precios"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-orange-700"
+            >
+              <CreditCard className="h-4 w-4" aria-hidden="true" />
+              <span>Activar plan y desbloquear QR</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Emit Form */}
       <form
         onSubmit={(e) => handleIssue(e)}
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+        className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4 ${
+          !canIssueQrCertificates ? 'opacity-65' : ''
+        }`}
       >
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-orange-600" aria-hidden="true" />
@@ -159,11 +203,21 @@ export function CertificatesClient({
           </p>
           <button
             type="submit"
-            disabled={submitting || !sampleId}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+            disabled={!canIssueQrCertificates || submitting || !sampleId}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>{submitting ? 'Sellando SHA-256...' : 'Emitir Certificado'}</span>
+            {!canIssueQrCertificates ? (
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>
+              {!canIssueQrCertificates
+                ? 'Requiere plan activo'
+                : submitting
+                  ? 'Sellando SHA-256...'
+                  : 'Emitir Certificado'}
+            </span>
           </button>
         </div>
       </form>

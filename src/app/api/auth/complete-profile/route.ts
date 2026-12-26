@@ -232,8 +232,9 @@ export async function POST(request: Request) {
         provider: 'manual',
         current_period_start: acceptedAt,
         current_period_end: new Date(
-          Date.now() + 30 * 24 * 60 * 60 * 1000
+          Date.now() + 7 * 24 * 60 * 60 * 1000
         ).toISOString(),
+        notes: 'Prueba gratuita de 7 días sin emisión de Certificados QR.',
       });
     }
   } else {

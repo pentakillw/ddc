@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { getSupabaseConfig } from '@/lib/supabase/config';
 import type {
   CertificateRecord,
@@ -13,12 +14,23 @@ import type {
   UserProfile,
 } from '@/lib/domain/types';
 
+export interface TenantSubscriptionSummary {
+  status: 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled' | 'none';
+  planName: string | null;
+  currentPeriodEnd: string | null;
+  daysRemaining: number;
+  isTrial: boolean;
+  isTrialExpired: boolean;
+  canIssueQrCertificates: boolean;
+}
+
 export interface WorkspaceContextData {
   supabaseConfigured: boolean;
   authenticated: boolean;
   userEmail: string | null;
   invitedTenantId: string | null;
   profile: UserProfile | null;
+  subscription: TenantSubscriptionSummary | null;
   projects: ProjectRecord[];
   fronts: ProjectFrontRecord[];
 }
@@ -49,6 +61,7 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
       userEmail: null,
       invitedTenantId: null,
       profile: null,
+      subscription: null,
       projects: [],
       fronts: [],
     };
@@ -62,6 +75,7 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
       userEmail: null,
       invitedTenantId: null,
       profile: null,
+      subscription: null,
       projects: [],
       fronts: [],
     };
@@ -78,6 +92,7 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
       userEmail: null,
       invitedTenantId: null,
       profile: null,
+      subscription: null,
       projects: [],
       fronts: [],
     };
@@ -109,7 +124,9 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
       }
     : null;
 
-  const [{ data: projectsData }, { data: frontsData }] = await Promise.all([
+  const subReader = createSupabaseAdminClient() ?? supabase;
+
+  const [{ data: projectsData }, { data: frontsData }, { data: subRow }] = await Promise.all([
     supabase
       .from('projects')
       .select('id, tenant_id, code, client_name, name, location, target_fc_kg_cm2, min_compaction_pct, target_quality_index_pct, status, created_at')
@@ -118,7 +135,48 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
       .from('project_fronts')
       .select('id, tenant_id, project_id, code, name, sector, responsible_name, is_active, created_at, projects(name)')
       .order('created_at', { ascending: false }),
+    profile
+      ? subReader
+          .from('subscriptions')
+          .select('status, current_period_end, plans(name)')
+          .eq('tenant_id', profile.tenant_id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+
+  let subscription: TenantSubscriptionSummary | null = null;
+  if (profile) {
+    if (subRow) {
+      const planJoin = subRow.plans as { name?: string } | Array<{ name?: string }> | null | undefined;
+      const planName = Array.isArray(planJoin) ? planJoin[0]?.name ?? null : planJoin?.name ?? null;
+      const endIso = (subRow.current_period_end as string | null) ?? null;
+      const daysRemaining = endIso
+        ? Math.max(0, Math.ceil((new Date(endIso).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+        : 0;
+      const status = (subRow.status as TenantSubscriptionSummary['status']) ?? 'none';
+      subscription = {
+        status,
+        planName,
+        currentPeriodEnd: endIso,
+        daysRemaining,
+        isTrial: status === 'trialing',
+        isTrialExpired: status === 'trialing' && daysRemaining <= 0,
+        canIssueQrCertificates: status === 'active',
+      };
+    } else {
+      subscription = {
+        status: 'none',
+        planName: null,
+        currentPeriodEnd: null,
+        daysRemaining: 0,
+        isTrial: false,
+        isTrialExpired: true,
+        canIssueQrCertificates: false,
+      };
+    }
+  }
 
   const projects: ProjectRecord[] = (projectsData ?? []).map((p) => ({
     ...p,
@@ -150,6 +208,7 @@ export async function getWorkspaceContext(): Promise<WorkspaceContextData> {
     userEmail: user.email ?? null,
     invitedTenantId,
     profile,
+    subscription,
     projects,
     fronts,
   };

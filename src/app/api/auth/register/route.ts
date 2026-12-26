@@ -224,22 +224,23 @@ export async function POST(request: Request) {
       const { data: planRow } = await adminClient
         .from('plans')
         .select('id')
-        .eq('slug', data.planSlug)
+        .eq('slug', 'obra-esencial')
         .maybeSingle();
 
       if (planRow?.id) {
-        const periodEnd = new Date(
-          Date.now() + (data.billingCycle === 'annual' ? 365 : 30) * 24 * 60 * 60 * 1000
+        const trialPeriodEnd = new Date(
+          Date.now() + 7 * 24 * 60 * 60 * 1000
         ).toISOString();
 
         await adminClient.from('subscriptions').insert({
           tenant_id: orgRow.id,
           plan_id: planRow.id,
           status: 'trialing',
-          billing_cycle: data.billingCycle,
+          billing_cycle: 'monthly',
           provider: 'manual',
           current_period_start: acceptedAt,
-          current_period_end: periodEnd,
+          current_period_end: trialPeriodEnd,
+          notes: 'Prueba gratuita de 7 días sin emisión de Certificados QR.',
         });
       }
     }

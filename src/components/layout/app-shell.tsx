@@ -20,11 +20,14 @@ import {
   KeyRound,
   LogOut,
   LogIn,
+  Clock,
+  CreditCard,
 } from 'lucide-react';
 import { DdcLogo } from '@/components/ui/ddc-logo';
 import { AccountSupportWidget } from '@/components/support/AccountSupportWidget';
 import { ROLE_LABELS } from '@/lib/domain/qc-calculations';
 import type { ProjectFrontRecord, ProjectRecord, UserProfile } from '@/lib/domain/types';
+import type { TenantSubscriptionSummary } from '@/lib/data/queries';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -32,6 +35,7 @@ interface AppShellProps {
   authenticated?: boolean;
   userEmail?: string | null;
   profile: UserProfile | null;
+  subscription?: TenantSubscriptionSummary | null;
   projects: ProjectRecord[];
   fronts: ProjectFrontRecord[];
 }
@@ -84,6 +88,7 @@ export function AppShell({
   authenticated = false,
   userEmail = null,
   profile,
+  subscription = null,
   projects,
   fronts,
 }: AppShellProps) {
@@ -299,6 +304,55 @@ export function AppShell({
                 className="font-semibold text-orange-700 underline underline-offset-2 hover:text-orange-800"
               >
                 Configurar proyecto →
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* 7-Day Free Trial / Payment Prompt Banner inside the workspace */}
+        {profile && subscription && subscription.status !== 'active' && (
+          <div
+            role="status"
+            className={`shrink-0 border-b px-4 py-2.5 text-xs sm:text-sm ${
+              subscription.isTrial && !subscription.isTrialExpired
+                ? 'border-amber-300/80 bg-amber-50 text-amber-950'
+                : 'border-red-300 bg-red-50 text-red-950'
+            }`}
+          >
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock
+                  className={`h-4 w-4 shrink-0 ${
+                    subscription.isTrial && !subscription.isTrialExpired
+                      ? 'text-amber-700'
+                      : 'text-red-600'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {subscription.isTrial && !subscription.isTrialExpired ? (
+                    <>
+                      <strong>
+                        Prueba gratuita ({subscription.daysRemaining}{' '}
+                        {subscription.daysRemaining === 1 ? 'día restante' : 'días restantes'}):
+                      </strong>{' '}
+                      estás explorando el sistema sin emisión de{' '}
+                      <strong>Certificados QR</strong>. Elige un plan para activar tu suscripción.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Tu prueba gratuita de 7 días ha finalizado:</strong> activa un plan
+                      de pago para continuar operando y emitir Certificados SHA-256 con QR.
+                    </>
+                  )}
+                </span>
+              </div>
+              <Link
+                href="/precios"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-orange-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-orange-700"
+              >
+                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Elegir plan y pagar</span>
               </Link>
             </div>
           </div>

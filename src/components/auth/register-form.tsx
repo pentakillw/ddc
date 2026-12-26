@@ -15,28 +15,11 @@ import {
 } from 'lucide-react';
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal';
 
-interface RegisterFormProps {
-  initialPlan?: string;
-  initialCycle?: string;
-}
-
-const PLAN_LABELS: Record<string, string> = {
-  'obra-esencial': 'Obra / Esencial ($2,900 MXN/mes)',
-  'supervision-pro': 'Supervisión Pro ($6,900 MXN/mes)',
-  'laboratorio-corporativo': 'Laboratorio & Corporativo ($14,900 MXN/mes)',
-};
-
-export function RegisterForm({ initialPlan, initialCycle }: RegisterFormProps) {
-  const validPlan =
-    initialPlan && initialPlan in PLAN_LABELS ? initialPlan : 'obra-esencial';
-  const validCycle = initialCycle === 'annual' ? 'annual' : 'monthly';
-
+export function RegisterForm() {
   const [fullName, setFullName] = useState('');
   const [organizationName, setOrganizationName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [planSlug, setPlanSlug] = useState(validPlan);
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>(validCycle);
   // Strictly UNCHECKED by default (legal consent requirement)
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
@@ -78,8 +61,6 @@ export function RegisterForm({ initialPlan, initialCycle }: RegisterFormProps) {
           organizationName,
           email,
           password,
-          planSlug,
-          billingCycle,
           acceptTerms,
           acceptPrivacy,
         }),
@@ -275,41 +256,11 @@ export function RegisterForm({ initialPlan, initialCycle }: RegisterFormProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="reg-plan" className="block text-sm font-medium text-zinc-200">
-            Plan de interés
-          </label>
-          <select
-            id="reg-plan"
-            value={planSlug}
-            onChange={(e) => setPlanSlug(e.target.value)}
-            className="ddc-dark-focus mt-1.5 min-h-[46px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3.5 text-sm text-white"
-          >
-            {Object.entries(PLAN_LABELS).map(([slug, label]) => (
-              <option key={slug} value={slug}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="reg-cycle" className="block text-sm font-medium text-zinc-200">
-            Ciclo preferido
-          </label>
-          <select
-            id="reg-cycle"
-            value={billingCycle}
-            onChange={(e) =>
-              setBillingCycle(e.target.value === 'annual' ? 'annual' : 'monthly')
-            }
-            className="ddc-dark-focus mt-1.5 min-h-[46px] w-full rounded-lg border border-white/15 bg-[#0f1115] px-3.5 text-sm text-white"
-          >
-            <option value="monthly">Mensual</option>
-            <option value="annual">Anual</option>
-          </select>
-        </div>
+      <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-4 py-3 text-xs leading-relaxed text-amber-100">
+        <strong className="text-amber-300">Prueba gratuita de 7 días incluida:</strong> podrás
+        probar proyectos, inspecciones en obra, ensayos de concreto/terracerías y RNC sin costo.
+        La emisión de <strong>Certificados SHA-256 con QR</strong> se desbloquea al elegir y
+        activar un plan dentro del sistema.
       </div>
 
       {/* Mandatory Unchecked Legal Consent Checkboxes */}

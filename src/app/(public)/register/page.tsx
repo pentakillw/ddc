@@ -11,13 +11,7 @@ export const metadata: Metadata = {
     'Registra tu organización en DDC con consentimiento legal versionado y confirmación de correo electrónico.',
 };
 
-export default async function RegisterPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ plan?: string; cycle?: string }>;
-}) {
-  const params = await searchParams;
-
+export default async function RegisterPage() {
   return (
     <div className="flex min-h-[calc(100vh-5rem)] items-center justify-center bg-[#0f1115] px-4 py-14 sm:px-6">
       <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#141720] p-6 shadow-2xl sm:p-8">
@@ -25,20 +19,20 @@ export default async function RegisterPage({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-xs font-semibold uppercase tracking-wider text-amber-300">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Alta de Organización Multi-Tenant</span>
+              <span>7 Días de Prueba Gratuita · Sin Tarjeta</span>
             </div>
             <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
               Crea tu cuenta en DDC
             </h1>
             <p className="text-sm text-zinc-400">
-              Configura tu espacio aislado con rol propietario inicial y confirmación obligatoria
-              por correo electrónico.
+              Prueba el sistema gratis durante 7 días (inspecciones, ensayos y RNC). Al entrar
+              podrás elegir tu plan para habilitar Certificados oficiales SHA-256 con QR.
             </p>
           </div>
           <DdcLogo variant="emblem" size="lg" priority className="self-start sm:self-center" />
         </div>
 
-        <RegisterForm initialPlan={params.plan} initialCycle={params.cycle} />
+        <RegisterForm />
       </div>
     </div>
   );

@@ -20,6 +20,7 @@ export default async function WorkspaceLayout({
       authenticated={ctx.authenticated}
       userEmail={ctx.userEmail}
       profile={ctx.profile}
+      subscription={ctx.subscription}
       projects={ctx.projects}
       fronts={ctx.fronts}
     >
