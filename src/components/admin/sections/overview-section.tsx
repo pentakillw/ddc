@@ -3,11 +3,13 @@
 import React from 'react';
 import {
   ArrowRight,
+  Briefcase,
   Building2,
   Clock,
   CreditCard,
   Crown,
   FileBadge2,
+  HeartPulse,
   Mail,
   Megaphone,
   MessageSquare,
@@ -113,6 +115,18 @@ export function OverviewSection({
     section: AdminSection;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    {
+      title: 'Pipeline CRM de Ventas',
+      desc: 'Embudo Kanban de oportunidades, pronóstico MXN y conversión 1-clic a cliente.',
+      section: 'crm_pipeline',
+      icon: Briefcase,
+    },
+    {
+      title: 'Salud y Onboarding CSM',
+      desc: 'Health Score automático (0-100), checklist de adopción, NPS y datos CFDI 4.0.',
+      section: 'csm_accounts',
+      icon: HeartPulse,
+    },
     {
       title: 'Configurar Miembros Fundadores',
       desc: 'Otorga acceso ilimitado sin restricciones de suscripción a organizaciones o usuarios.',

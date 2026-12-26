@@ -29,6 +29,8 @@ export async function GET() {
     { count: emailsSentCount },
     { data: paidInvoices },
     { count: pendingInvoicesCount },
+    { data: openDeals },
+    { count: pendingTasksCount },
   ] = await Promise.all([
     adminClient.from('organizations').select('id', { count: 'exact', head: true }),
     adminClient
@@ -79,11 +81,27 @@ export async function GET() {
       .from('billing_invoices')
       .select('id', { count: 'exact', head: true })
       .eq('status', 'pending'),
+    adminClient
+      .from('crm_deals')
+      .select('estimated_value_mxn, probability_pct')
+      .not('stage', 'in', '(won,lost)'),
+    adminClient
+      .from('crm_activities')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'pending'),
   ]);
 
   const paidRevenueMxn = (paidInvoices ?? []).reduce(
     (acc, row) => acc + Number(row.total_mxn ?? 0),
     0
+  );
+  const openDealsCount = (openDeals ?? []).length;
+  const pipelineWeightedMxn = Math.round(
+    (openDeals ?? []).reduce(
+      (acc, d) =>
+        acc + Number(d.estimated_value_mxn ?? 0) * (Number(d.probability_pct ?? 0) / 100),
+      0
+    )
   );
 
   return NextResponse.json({
@@ -107,6 +125,9 @@ export async function GET() {
       emailsSentCount: emailsSentCount ?? 0,
       paidRevenueMxn,
       pendingInvoicesCount: pendingInvoicesCount ?? 0,
+      openDealsCount,
+      pipelineWeightedMxn,
+      pendingTasksCount: pendingTasksCount ?? 0,
     },
   });
 }

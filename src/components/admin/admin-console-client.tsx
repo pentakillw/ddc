@@ -4,11 +4,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  BookOpen,
+  Briefcase,
   Building2,
+  CalendarCheck2,
   CheckCircle2,
   Clock,
   CreditCard,
   ExternalLink,
+  HeartPulse,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -47,11 +51,18 @@ import {
   type AdminSupportTicket,
   type AdminTenant,
   type AdminUserRecord,
+  type CrmActivity,
+  type CrmDeal,
+  type CrmPipelineSummary,
+  type CsmAccountRecord,
   type OverviewMetrics,
   type PlatformAdminRecord,
   type ReportedErrorTicket,
 } from './admin-types';
 import { OverviewSection } from './sections/overview-section';
+import { CrmActivitiesSection, CrmPipelineSection } from './sections/crm-pipeline-section';
+import { CsmSuccessSection } from './sections/csm-success-section';
+import { AdminGuideSection } from './sections/admin-guide-section';
 import { TenantsSection, UsersSection } from './sections/tenants-users-section';
 import {
   BillingSection,
@@ -78,7 +89,7 @@ interface AdminNavGroup {
     shortLabel: string;
     description: string;
     icon: React.ComponentType<{ className?: string }>;
-    badgeKey?: 'tenants' | 'users' | 'tickets' | 'leads' | 'refunds' | 'banners';
+    badgeKey?: 'tenants' | 'users' | 'tickets' | 'leads' | 'refunds' | 'banners' | 'deals' | 'tasks';
   }>;
 }
 
@@ -93,6 +104,54 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         description: 'Métricas globales en tiempo real, estado de soporte y accesos rápidos.',
         icon: LayoutDashboard,
       },
+      {
+        key: 'guide',
+        label: 'Guía del Operador',
+        shortLabel: 'Guía',
+        description: 'Manual paso a paso para operar CRM, CSM, Fundadores, Facturación y Soporte.',
+        icon: BookOpen,
+      },
+    ],
+  },
+  {
+    heading: 'CRM Y ÉXITO (CSM)',
+    items: [
+      {
+        key: 'crm_pipeline',
+        label: 'Pipeline CRM (Ventas)',
+        shortLabel: 'CRM',
+        description: 'Embudo comercial Kanban, pronóstico MXN y conversión 1-clic a cliente.',
+        icon: Briefcase,
+        badgeKey: 'deals',
+      },
+      {
+        key: 'crm_activities',
+        label: 'Actividades y Tareas',
+        shortLabel: 'Tareas',
+        description: 'Llamadas, demos, WhatsApp y recordatorios de seguimiento comercial y CSM.',
+        icon: CalendarCheck2,
+        badgeKey: 'tasks',
+      },
+      {
+        key: 'csm_accounts',
+        label: 'Salud y Onboarding CSM',
+        shortLabel: 'CSM',
+        description: 'Health Score automático, checklist de onboarding, NPS y datos fiscales CFDI 4.0.',
+        icon: HeartPulse,
+      },
+      {
+        key: 'leads',
+        label: 'Prospectos y Contacto',
+        shortLabel: 'Prospectos',
+        description: 'Solicitudes captadas desde /contacto y chat público listas para pasar al CRM.',
+        icon: UserPlus,
+        badgeKey: 'leads',
+      },
+    ],
+  },
+  {
+    heading: 'CLIENTES Y ACCESOS',
+    items: [
       {
         key: 'tenants',
         label: 'Clientes / Tenants',
@@ -150,14 +209,6 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         badgeKey: 'tickets',
       },
       {
-        key: 'leads',
-        label: 'Prospectos y Contacto',
-        shortLabel: 'Prospectos',
-        description: 'Solicitudes captadas desde /contacto y el widget de chat público.',
-        icon: UserPlus,
-        badgeKey: 'leads',
-      },
-      {
         key: 'emails',
         label: 'Correos y Envíos',
         shortLabel: 'Correos',
@@ -204,7 +255,17 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
 
 const ALL_NAV_ITEMS = ADMIN_NAV_GROUPS.flatMap((g) => g.items);
 
-const MOBILE_BOTTOM_KEYS: AdminSection[] = ['overview', 'tenants', 'support', 'billing'];
+const MOBILE_BOTTOM_KEYS: AdminSection[] = ['overview', 'crm_pipeline', 'csm_accounts', 'support'];
+
+const EMPTY_CRM_SUMMARY: CrmPipelineSummary = {
+  openCount: 0,
+  wonCount: 0,
+  lostCount: 0,
+  totalOpenMxn: 0,
+  weightedMxn: 0,
+  wonMxn: 0,
+  winRatePct: 0,
+};
 
 const DEFAULT_SETTINGS: AdminPlatformSettings = {
   maintenanceEnabled: false,
@@ -228,6 +289,10 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
 
   // Domain state
   const [metrics, setMetrics] = useState<OverviewMetrics>(EMPTY_METRICS);
+  const [crmDeals, setCrmDeals] = useState<CrmDeal[]>([]);
+  const [crmSummary, setCrmSummary] = useState<CrmPipelineSummary>(EMPTY_CRM_SUMMARY);
+  const [crmActivities, setCrmActivities] = useState<CrmActivity[]>([]);
+  const [csmAccounts, setCsmAccounts] = useState<CsmAccountRecord[]>([]);
   const [tenants, setTenants] = useState<AdminTenant[]>([]);
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [platformAdmins, setPlatformAdmins] = useState<PlatformAdminRecord[]>([]);
@@ -282,6 +347,9 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
     try {
       const [
         ovRes,
+        dealsRes,
+        actRes,
+        csmRes,
         tenRes,
         usrRes,
         subRes,
@@ -298,6 +366,9 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
         audRes,
       ] = await Promise.all([
         fetch('/api/admin/overview', { cache: 'no-store' }),
+        fetch('/api/admin/crm/deals', { cache: 'no-store' }),
+        fetch('/api/admin/crm/activities', { cache: 'no-store' }),
+        fetch('/api/admin/csm/accounts', { cache: 'no-store' }),
         fetch('/api/admin/tenants', { cache: 'no-store' }),
         fetch('/api/admin/users', { cache: 'no-store' }),
         fetch('/api/admin/subscriptions', { cache: 'no-store' }),
@@ -317,6 +388,19 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
       if (ovRes.ok) {
         const d = await ovRes.json();
         setMetrics(d.metrics ?? EMPTY_METRICS);
+      }
+      if (dealsRes.ok) {
+        const d = await dealsRes.json();
+        setCrmDeals(d.deals ?? []);
+        setCrmSummary(d.summary ?? EMPTY_CRM_SUMMARY);
+      }
+      if (actRes.ok) {
+        const d = await actRes.json();
+        setCrmActivities(d.activities ?? []);
+      }
+      if (csmRes.ok) {
+        const d = await csmRes.json();
+        setCsmAccounts(d.accounts ?? []);
       }
       if (tenRes.ok) {
         const d = await tenRes.json();
@@ -405,6 +489,8 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
     if (badgeKey === 'leads') return metrics.leadsCount;
     if (badgeKey === 'refunds') return metrics.pendingRefundsCount;
     if (badgeKey === 'banners') return metrics.activeBannersCount;
+    if (badgeKey === 'deals') return metrics.openDealsCount ?? crmSummary.openCount;
+    if (badgeKey === 'tasks') return metrics.pendingTasksCount ?? 0;
     return null;
   }
 
@@ -524,6 +610,14 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
           <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
+              onClick={() => navigateSection('guide')}
+              className="ddc-dark-focus inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+            >
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+              <span>Guía /admin</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void loadAll()}
               disabled={loading}
               className="ddc-dark-focus inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-3.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-700"
@@ -638,6 +732,39 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
                     scheduleSummary={scheduleSummary}
                     scheduleIsOpen={scheduleIsOpen}
                     onNavigate={navigateSection}
+                  />
+                )}
+                {activeSection === 'guide' && (
+                  <AdminGuideSection onNavigate={navigateSection} />
+                )}
+                {activeSection === 'crm_pipeline' && (
+                  <CrmPipelineSection
+                    deals={crmDeals}
+                    summary={crmSummary}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'crm_activities' && (
+                  <CrmActivitiesSection
+                    activities={crmActivities}
+                    deals={crmDeals}
+                    tenants={tenants}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
+                  />
+                )}
+                {activeSection === 'csm_accounts' && (
+                  <CsmSuccessSection
+                    accounts={csmAccounts}
+                    busy={busy}
+                    setBusy={setBusy}
+                    setFeedback={setFeedback}
+                    onRefresh={loadAll}
                   />
                 )}
                 {activeSection === 'tenants' && (

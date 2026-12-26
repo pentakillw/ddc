@@ -1,5 +1,8 @@
 export type AdminSection =
   | 'overview'
+  | 'crm_pipeline'
+  | 'crm_activities'
+  | 'csm_accounts'
   | 'tenants'
   | 'users'
   | 'billing'
@@ -11,7 +14,8 @@ export type AdminSection =
   | 'schedule'
   | 'banners'
   | 'legal'
-  | 'system';
+  | 'system'
+  | 'guide';
 
 export interface AdminProfileInfo {
   email: string;
@@ -39,6 +43,9 @@ export interface OverviewMetrics {
   emailsSentCount: number;
   paidRevenueMxn: number;
   pendingInvoicesCount: number;
+  openDealsCount?: number;
+  pipelineWeightedMxn?: number;
+  pendingTasksCount?: number;
 }
 
 export const EMPTY_METRICS: OverviewMetrics = {
@@ -61,7 +68,111 @@ export const EMPTY_METRICS: OverviewMetrics = {
   emailsSentCount: 0,
   paidRevenueMxn: 0,
   pendingInvoicesCount: 0,
+  openDealsCount: 0,
+  pipelineWeightedMxn: 0,
+  pendingTasksCount: 0,
 };
+
+export type CrmDealStage =
+  | 'lead'
+  | 'qualified'
+  | 'demo_scheduled'
+  | 'proposal_sent'
+  | 'negotiation'
+  | 'won'
+  | 'lost';
+
+export interface CrmDeal {
+  id: string;
+  title: string;
+  company_name: string;
+  contact_name: string;
+  contact_email: string;
+  contact_phone: string | null;
+  stage: CrmDealStage;
+  plan_slug: 'obra-esencial' | 'supervision-pro' | 'laboratorio-corporativo';
+  billing_cycle: 'monthly' | 'annual';
+  estimated_value_mxn: number;
+  probability_pct: number;
+  expected_close_date: string | null;
+  source: string;
+  tenant_id: string | null;
+  owner_email: string | null;
+  lost_reason: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrmPipelineSummary {
+  openCount: number;
+  wonCount: number;
+  lostCount: number;
+  totalOpenMxn: number;
+  weightedMxn: number;
+  wonMxn: number;
+  winRatePct: number;
+}
+
+export interface CrmActivity {
+  id: string;
+  activity_type: 'call' | 'email' | 'meeting' | 'whatsapp' | 'note' | 'task';
+  subject: string;
+  description: string | null;
+  status: 'pending' | 'completed' | 'canceled';
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  due_at: string | null;
+  completed_at: string | null;
+  deal_id: string | null;
+  deal_label: string | null;
+  tenant_id: string | null;
+  tenant_name: string | null;
+  owner_email: string | null;
+  created_by_email: string;
+  created_at: string;
+}
+
+export interface CsmAccountRecord {
+  tenant_id: string;
+  tenant_name: string;
+  tenant_status: string;
+  is_founder: boolean;
+  plan_name: string;
+  subscription_status: string;
+  current_period_end: string | null;
+  projects_count: number;
+  users_count: number;
+  samples_count: number;
+  certs_count: number;
+  open_tickets_count: number;
+  onboarding_steps: {
+    accountReady: boolean;
+    hasProject: boolean;
+    hasTeam: boolean;
+    hasSample: boolean;
+    hasCertificate: boolean;
+    kickoffDone: boolean;
+  };
+  onboarding_pct: number;
+  auto_health_score: number;
+  manual_health_override: number | null;
+  health_score: number;
+  health_band: 'healthy' | 'at_risk' | 'critical';
+  csm_owner_email: string | null;
+  lifecycle_stage: 'onboarding' | 'adoption' | 'mature' | 'at_risk' | 'expansion' | 'churned';
+  nps_score: number | null;
+  kickoff_completed: boolean;
+  training_completed: boolean;
+  last_contact_at: string | null;
+  next_qbr_at: string | null;
+  success_notes: string | null;
+  risk_reason: string | null;
+  fiscal_rfc: string | null;
+  fiscal_razon_social: string | null;
+  fiscal_regimen: string | null;
+  fiscal_cp: string | null;
+  fiscal_uso_cfdi: string | null;
+}
 
 export interface AdminTenant {
   id: string;

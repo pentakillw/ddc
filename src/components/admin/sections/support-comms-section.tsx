@@ -246,6 +246,47 @@ export function LeadsSection({
     }
   }
 
+  async function handleConvertToDeal(lead: AdminLead) {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/crm/deals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `Oportunidad ${lead.organization || lead.full_name}`,
+          companyName: lead.organization || lead.full_name,
+          contactName: lead.full_name,
+          contactEmail: lead.email,
+          contactPhone: lead.phone || '',
+          stage: 'qualified',
+          planSlug: lead.category === 'laboratory' ? 'laboratorio-corporativo' : 'supervision-pro',
+          billingCycle: 'monthly',
+          source: lead.source === 'contact' ? 'contacto' : 'public_chat',
+          sourceLeadId: lead.id,
+          notes: lead.message,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo convertir a oportunidad CRM.' });
+        return;
+      }
+      await fetch('/api/admin/leads', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: lead.source, id: lead.id, status: 'contactado' }),
+      });
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text: `Prospecto ${lead.reference} convertido a Oportunidad en el Pipeline CRM.`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (leads.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-12 text-center">
@@ -280,19 +321,29 @@ export function LeadsSection({
             </p>
             <p className="text-sm text-zinc-800">{lead.message}</p>
           </div>
-          <select
-            aria-label={`Estado prospecto ${lead.reference}`}
-            value={lead.status}
-            disabled={busy}
-            onChange={(e) =>
-              handleStatus(lead, e.target.value as 'nuevo' | 'contactado' | 'cerrado')
-            }
-            className="min-h-[42px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900"
-          >
-            <option value="nuevo">Nuevo</option>
-            <option value="contactado">Contactado</option>
-            <option value="cerrado">Cerrado</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleConvertToDeal(lead)}
+              className="min-h-[42px] rounded-lg bg-orange-600 px-3 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
+            >
+              Pasar a Pipeline CRM →
+            </button>
+            <select
+              aria-label={`Estado prospecto ${lead.reference}`}
+              value={lead.status}
+              disabled={busy}
+              onChange={(e) =>
+                handleStatus(lead, e.target.value as 'nuevo' | 'contactado' | 'cerrado')
+              }
+              className="min-h-[42px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900"
+            >
+              <option value="nuevo">Nuevo</option>
+              <option value="contactado">Contactado</option>
+              <option value="cerrado">Cerrado</option>
+            </select>
+          </div>
         </article>
       ))}
     </div>
