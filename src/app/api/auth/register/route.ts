@@ -126,33 +126,14 @@ export async function POST(request: Request) {
   };
 
   const adminClient = createSupabaseAdminClient();
+  const hasCustomMailer = Boolean(
+    (process.env.RESEND_API_KEY?.trim() &&
+      !process.env.RESEND_API_KEY.includes('YOUR_RESEND')) ||
+      process.env.EMAIL_WEBHOOK_URL?.trim()?.startsWith('http')
+  );
 
-  // Preferred path: Admin generateLink + atomic tenant/RBAC/consent bootstrap + transactional email
-  if (adminClient) {
-    const { data: linkData, error: linkError } =
-      await adminClient.auth.admin.generateLink({
-        type: 'signup',
-        email: data.email,
-        password: data.password,
-        options: {
-          data: userMetadata,
-          redirectTo: `${appUrl}/auth/confirm`,
-        },
-      });
-
-    if (linkError || !linkData?.user) {
-      const message =
-        linkError?.message?.toLowerCase().includes('already')
-          ? 'Ya existe una cuenta registrada con este correo electrónico.'
-          : linkError?.message || 'No se pudo crear la cuenta en Supabase Auth.';
-      return NextResponse.json({ ok: false, error: message }, { status: 400 });
-    }
-
-    const userId = linkData.user.id;
-    const hashedToken = linkData.properties?.hashed_token;
-    const confirmationUrl = hashedToken
-      ? `${appUrl}/auth/confirm?token_hash=${encodeURIComponent(hashedToken)}&type=signup&next=/dashboard`
-      : linkData.properties?.action_link || `${appUrl}/login`;
+  async function bootstrapTenantForUser(userId: string) {
+    if (!adminClient) return;
 
     // 1) Record immutable consent
     await adminClient.from('user_consents').insert({
@@ -165,7 +146,7 @@ export async function POST(request: Request) {
       user_agent: userAgent,
     });
 
-    // 2) Bootstrap organization, profile, owner role, tenant_member & initial subscription
+    // 2) Bootstrap organization, profile, owner role, tenant_member & 7-day trial subscription
     const { data: orgRow } = await adminClient
       .from('organizations')
       .insert({
@@ -244,8 +225,37 @@ export async function POST(request: Request) {
         });
       }
     }
+  }
 
-    // 3) Dispatch transactional welcome/confirmation email with legal versions & links
+  // Path 1: Custom transactional mailer (Resend / Webhook) + Admin generateLink
+  if (adminClient && hasCustomMailer) {
+    const { data: linkData, error: linkError } =
+      await adminClient.auth.admin.generateLink({
+        type: 'signup',
+        email: data.email,
+        password: data.password,
+        options: {
+          data: userMetadata,
+          redirectTo: `${appUrl}/auth/confirm`,
+        },
+      });
+
+    if (linkError || !linkData?.user) {
+      const message =
+        linkError?.message?.toLowerCase().includes('already')
+          ? 'Ya existe una cuenta registrada con este correo electrónico.'
+          : linkError?.message || 'No se pudo crear la cuenta en Supabase Auth.';
+      return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    }
+
+    const userId = linkData.user.id;
+    const hashedToken = linkData.properties?.hashed_token;
+    const confirmationUrl = hashedToken
+      ? `${appUrl}/auth/confirm?token_hash=${encodeURIComponent(hashedToken)}&type=signup&next=/dashboard`
+      : linkData.properties?.action_link || `${appUrl}/login`;
+
+    await bootstrapTenantForUser(userId);
+
     const emailResult = await sendWelcomeConfirmationEmail({
       to: data.email,
       fullName: data.fullName,
@@ -266,15 +276,14 @@ export async function POST(request: Request) {
           privacyVersion: PRIVACY_VERSION,
           acceptedAt,
         },
-        message: emailResult.sent
-          ? 'Cuenta creada. Revisa tu correo electrónico para confirmar tu cuenta y acceder a DDC.'
-          : 'Cuenta creada. Confirma tu correo electrónico mediante el enlace enviado (o configura RESEND_API_KEY / EMAIL_WEBHOOK_URL para correo transaccional personalizado).',
+        message:
+          'Cuenta creada. Revisa tu correo electrónico (y spam) para confirmar tu cuenta y acceder a DDC.',
       },
       { status: 201 }
     );
   }
 
-  // Fallback path: Standard Supabase Auth signUp (uses Supabase SMTP)
+  // Path 2: Standard Supabase Auth signUp (ACTUALLY sends confirmation email via Supabase SMTP)
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return NextResponse.json(
@@ -293,22 +302,40 @@ export async function POST(request: Request) {
   });
 
   if (signUpError) {
+    const message =
+      signUpError.message?.toLowerCase().includes('already')
+        ? 'Ya existe una cuenta registrada con este correo electrónico.'
+        : signUpError.status === 429
+          ? 'Se alcanzó temporalmente el límite de envío de correos de Supabase. Espera unos minutos e intenta de nuevo.'
+          : signUpError.message || 'No se pudo completar el registro.';
+    return NextResponse.json({ ok: false, error: message }, { status: signUpError.status === 429 ? 429 : 400 });
+  }
+
+  // Supabase returns empty identities array when email already exists and confirmation is enabled
+  if (signUpData.user && Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
     return NextResponse.json(
-      { ok: false, error: signUpError.message || 'No se pudo completar el registro.' },
+      {
+        ok: false,
+        error: 'Ya existe una cuenta registrada con este correo electrónico. Inicia sesión o recupera tu contraseña.',
+      },
       { status: 400 }
     );
   }
 
-  if (signUpData.user && signUpData.session) {
-    await supabase.from('user_consents').insert({
-      user_id: signUpData.user.id,
-      email: data.email.toLowerCase(),
-      terms_version: TERMS_VERSION,
-      privacy_version: PRIVACY_VERSION,
-      accepted_at: acceptedAt,
-      ip_hash: ipHash,
-      user_agent: userAgent,
-    });
+  if (signUpData.user?.id) {
+    if (adminClient) {
+      await bootstrapTenantForUser(signUpData.user.id);
+    } else if (signUpData.session) {
+      await supabase.from('user_consents').insert({
+        user_id: signUpData.user.id,
+        email: data.email.toLowerCase(),
+        terms_version: TERMS_VERSION,
+        privacy_version: PRIVACY_VERSION,
+        accepted_at: acceptedAt,
+        ip_hash: ipHash,
+        user_agent: userAgent,
+      });
+    }
   }
 
   return NextResponse.json(
@@ -318,7 +345,7 @@ export async function POST(request: Request) {
       emailDelivery: {
         sent: true,
         provider: 'supabase_default',
-        detail: 'Confirmación gestionada por Supabase Auth.',
+        detail: 'Correo de confirmación enviado por Supabase Auth.',
       },
       consent: {
         termsVersion: TERMS_VERSION,
@@ -327,7 +354,7 @@ export async function POST(request: Request) {
       },
       message: signUpData.session
         ? 'Cuenta creada y sesión iniciada correctamente.'
-        : 'Cuenta creada. Revisa tu correo electrónico para confirmar tu dirección antes de iniciar sesión.',
+        : 'Cuenta creada. Revisa tu bandeja de entrada (y spam) para confirmar tu correo electrónico antes de iniciar sesión.',
     },
     { status: 201 }
   );
