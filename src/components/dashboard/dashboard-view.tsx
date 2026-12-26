@@ -291,7 +291,7 @@ export function DashboardView({
               {openRncs.map((rnc) => (
                 <Link
                   key={rnc.id}
-                  href="/rnc"
+                  href={`/rnc?selected=${rnc.id}`}
                   className="block rounded-xl border border-slate-200 bg-slate-50 p-3.5 transition-colors hover:border-orange-300 hover:bg-white"
                 >
                   <div className="flex items-start justify-between gap-2">

@@ -5,7 +5,9 @@ import { ContactForm } from '@/components/public/contact-form';
 import { EditorialReveal } from '@/components/public/motion-primitives';
 import { SupportHighlightSection } from '@/components/public/support-highlight-section';
 import { getPublicSiteConfig } from '@/lib/public-site-config';
-import { evaluateSupportSchedule } from '@/lib/support-schedule';
+import { getSupportScheduleStatusServer } from '@/lib/support-schedule';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Contacto y Solicitud de Acceso | DDC — Delegación de la Construcción',
@@ -13,9 +15,17 @@ export const metadata: Metadata = {
     'Solicita acceso al sistema DDC — Delegación de la Construcción para tu constructora, supervisión de obra o laboratorio de materiales.',
 };
 
-export default function ContactoPage() {
+export default async function ContactoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ plan?: string }>;
+}) {
+  const [params, initialSchedule] = await Promise.all([
+    searchParams,
+    getSupportScheduleStatusServer(),
+  ]);
   const site = getPublicSiteConfig();
-  const initialSchedule = evaluateSupportSchedule();
+  const telHref = `tel:${site.contactPhone.replace(/[^+\d]/g, '')}`;
 
   return (
     <div className="bg-[#0f1115] text-zinc-100">
@@ -39,7 +49,7 @@ export default function ContactoPage() {
       <section className="py-16 sm:py-24">
         <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:px-8">
           <EditorialReveal className="lg:col-span-7">
-            <ContactForm />
+            <ContactForm initialPlanSlug={params.plan} />
           </EditorialReveal>
 
           <EditorialReveal delay={0.08} className="space-y-6 lg:col-span-5">
@@ -64,7 +74,12 @@ export default function ContactoPage() {
                   <Phone className="mt-0.5 h-5 w-5 shrink-0 text-[#ea580c]" aria-hidden="true" />
                   <div>
                     <p className="text-xs uppercase tracking-wider text-zinc-500">Teléfono</p>
-                    <p className="font-medium text-white">{site.contactPhone}</p>
+                    <a
+                      href={telHref}
+                      className="ddc-dark-focus font-medium text-white hover:text-amber-300"
+                    >
+                      {site.contactPhone}
+                    </a>
                   </div>
                 </li>
                 <li className="flex items-start gap-3">
@@ -89,7 +104,7 @@ export default function ContactoPage() {
               </div>
               <p className="mt-3 text-xs leading-relaxed text-zinc-400">
                 Los datos proporcionados en este formulario se utilizan exclusivamente para atender
-                tu solicitud de acceso, soporte técnico o evaluación de DDC — Delegación de
+                tu solicitud de acceso, soporte técnico o evaluación de DDC — Delegación de la
                 Construcción. No comercializamos ni compartimos tu información con terceros.
               </p>
             </div>

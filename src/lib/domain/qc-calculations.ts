@@ -131,7 +131,7 @@ const ALLOWED_SAMPLE_TRANSITIONS: Record<SampleStatus, SampleStatus[]> = {
   draft: ['sampled'],
   sampled: ['testing'],
   testing: ['pending_review'],
-  pending_review: ['certified', 'testing'],
+  pending_review: ['testing'], // Certification must occur exclusively via /api/certificates
   certified: [], // Immutable once certified
 };
 

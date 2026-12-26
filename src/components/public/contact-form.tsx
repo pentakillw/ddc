@@ -21,8 +21,23 @@ const INITIAL_STATE: ContactFormState = {
   message: '',
 };
 
-export function ContactForm() {
-  const [form, setForm] = useState<ContactFormState>(INITIAL_STATE);
+const PLAN_PREFILL: Record<string, string> = {
+  'obra-esencial': 'Me interesa cotizar o activar el plan Obra Esencial para nuestra organización.',
+  'supervision-pro': 'Me interesa cotizar o activar el plan Supervisión Pro para nuestros frentes de obra.',
+  'laboratorio-corporativo':
+    'Me interesa cotizar el plan Laboratorio Corporativo con múltiples obras y usuarios.',
+};
+
+interface ContactFormProps {
+  initialPlanSlug?: string;
+}
+
+export function ContactForm({ initialPlanSlug }: ContactFormProps) {
+  const [form, setForm] = useState<ContactFormState>(() => ({
+    ...INITIAL_STATE,
+    requestType: initialPlanSlug === 'laboratorio-corporativo' ? 'laboratory' : 'access',
+    message: initialPlanSlug ? (PLAN_PREFILL[initialPlanSlug] ?? '') : '',
+  }));
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});

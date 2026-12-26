@@ -12,12 +12,26 @@ interface LoginFormProps {
   nextPath?: string;
 }
 
+const ERROR_CODE_MAP: Record<string, string> = {
+  supabase_unconfigured:
+    'El servicio de autenticación no está configurado en este entorno. Contacta al administrador.',
+  auth_callback_failed:
+    'No se pudo validar tu enlace de acceso. Solicita uno nuevo o inicia sesión con tu contraseña.',
+  invalid_token:
+    'El enlace de confirmación es inválido o ya expiró. Intenta iniciar sesión o solicita uno nuevo.',
+};
+
+function formatAuthError(raw?: string): string {
+  if (!raw) return '';
+  return ERROR_CODE_MAP[raw] ?? raw;
+}
+
 export function LoginForm({ initialError, confirmed, nextPath = '/dashboard' }: LoginFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState(initialError ?? '');
+  const [errorMessage, setErrorMessage] = useState(formatAuthError(initialError));
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,6 +67,8 @@ export function LoginForm({ initialError, confirmed, nextPath = '/dashboard' }: 
           : '/dashboard';
       router.push(safeNext);
       router.refresh();
+    } catch {
+      setErrorMessage('Error de red al verificar tus credenciales. Intenta nuevamente.');
     } finally {
       setSubmitting(false);
     }

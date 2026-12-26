@@ -122,6 +122,24 @@ export async function POST(request: Request) {
 
   const { admin, adminClient } = auth;
   const d = parsed.data;
+
+  // Guard against duplicate CRM deals converted from the same lead
+  if (d.sourceLeadId) {
+    const { data: existingDeal } = await adminClient
+      .from('crm_deals')
+      .select('id, title')
+      .eq('source_lead_id', d.sourceLeadId)
+      .maybeSingle();
+
+    if (existingDeal) {
+      return NextResponse.json(
+        {
+          error: `Este prospecto ya fue convertido anteriormente en la oportunidad "${existingDeal.title}".`,
+        },
+        { status: 409 }
+      );
+    }
+  }
   const defaultPrice =
     PLAN_DEFAULT_PRICES[d.planSlug]?.[d.billingCycle] ?? 2900;
   const estimatedValue =

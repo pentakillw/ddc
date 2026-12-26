@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -35,8 +35,17 @@ export function CertificatesClient({
 }: CertificatesClientProps) {
   const router = useRouter();
   const [certs, setCerts] = useState(initialCertificates);
+
+  useEffect(() => {
+    setCerts(initialCertificates);
+  }, [initialCertificates]);
+
+  const eligibleSamples = samples.filter(
+    (s) => s.status === 'pending_review' || s.status === 'certified'
+  );
+
   const [sampleId, setSampleId] = useState(
-    samples.find((s) => s.status === 'pending_review')?.id ?? samples[0]?.id ?? ''
+    eligibleSamples.find((s) => s.status === 'pending_review')?.id ?? eligibleSamples[0]?.id ?? ''
   );
   const [verdict, setVerdict] = useState<'approved' | 'approved_with_observations' | 'rejected'>(
     'approved'
@@ -44,33 +53,53 @@ export function CertificatesClient({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
-  const eligibleSamples = samples.filter(
-    (s) => s.status === 'pending_review' || s.status === 'certified'
-  );
-
   async function handleIssue(e: React.FormEvent, parentCertId?: string, overrideSampleId?: string) {
     e.preventDefault();
     setSubmitting(true);
     setFeedback(null);
+
+    const targetSampleId = overrideSampleId ?? sampleId;
+    const targetSample = samples.find((s) => s.id === targetSampleId);
+    const resolvedParentCertId =
+      parentCertId ??
+      (targetSample?.status === 'certified'
+        ? certs.find((c) => c.sample_id === targetSampleId && c.status === 'valid')?.id ??
+          certs.find((c) => c.sample_id === targetSampleId)?.id ??
+          null
+        : null);
 
     try {
       const res = await fetch('/api/certificates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sample_id: overrideSampleId ?? sampleId,
+          sample_id: targetSampleId,
           verdict,
-          parent_certificate_id: parentCertId ?? null,
+          parent_certificate_id: resolvedParentCertId,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
         setFeedback({ type: 'error', message: json.error || 'No se pudo emitir el certificado.' });
       } else {
-        setCerts((prev) => [json.data, ...prev]);
+        const created: CertificateRecord = {
+          ...json.data,
+          project_name:
+            json.data.project_name ??
+            targetSample?.project_name ??
+            'Obra',
+        };
+        setCerts((prev) => [
+          created,
+          ...prev.map((c) =>
+            resolvedParentCertId && c.id === resolvedParentCertId
+              ? { ...c, status: 'superseded' as const }
+              : c
+          ),
+        ]);
         setFeedback({
           type: 'success',
-          message: `Certificado ${json.data.certificate_code} (v${json.data.version}) sellado con SHA-256.`,
+          message: `Certificado ${created.certificate_code} (v${created.version}) sellado con SHA-256.`,
         });
         router.refresh();
       }
@@ -245,10 +274,27 @@ export function CertificatesClient({
                       {cert.project_name || 'Obra'} · Emitido por {cert.issued_by_name}
                     </p>
                   </div>
-                  <StatusBadge
-                    label={SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict}
-                    tone={verdictToTone(cert.verdict)}
-                  />
+                  <div className="flex flex-col items-end gap-1">
+                    <StatusBadge
+                      label={SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict}
+                      tone={verdictToTone(cert.verdict)}
+                    />
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider ${
+                        cert.status === 'valid'
+                          ? 'text-emerald-700'
+                          : cert.status === 'superseded'
+                            ? 'text-amber-700'
+                            : 'text-red-700'
+                      }`}
+                    >
+                      {cert.status === 'valid'
+                        ? 'Vigente'
+                        : cert.status === 'superseded'
+                          ? 'Reemplazado'
+                          : 'Revocado'}
+                    </span>
+                  </div>
                 </div>
                 <p className="font-mono text-xs text-slate-600 break-all">
                   SHA-256: {cert.sha256_hash.slice(0, 24)}…
@@ -271,9 +317,9 @@ export function CertificatesClient({
                   {cert.status === 'valid' && (
                     <button
                       type="button"
-                      disabled={submitting}
+                      disabled={!canIssueQrCertificates || submitting}
                       onClick={(e) => handleIssue(e, cert.id, cert.sample_id)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Revisión v{cert.version + 1}</span>
@@ -309,10 +355,27 @@ export function CertificatesClient({
                       {cert.sha256_hash.slice(0, 16)}…
                     </td>
                     <td className="px-4 py-3.5">
-                      <StatusBadge
-                        label={SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict}
-                        tone={verdictToTone(cert.verdict)}
-                      />
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge
+                          label={SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict}
+                          tone={verdictToTone(cert.verdict)}
+                        />
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider ${
+                            cert.status === 'valid'
+                              ? 'text-emerald-700'
+                              : cert.status === 'superseded'
+                                ? 'text-amber-700'
+                                : 'text-red-700'
+                          }`}
+                        >
+                          {cert.status === 'valid'
+                            ? 'Vigente'
+                            : cert.status === 'superseded'
+                              ? 'Reemplazado'
+                              : 'Revocado'}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex items-center gap-2">
@@ -330,6 +393,17 @@ export function CertificatesClient({
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Verificar</span>
                         </Link>
+                        {cert.status === 'valid' && (
+                          <button
+                            type="button"
+                            disabled={!canIssueQrCertificates || submitting}
+                            onClick={(e) => handleIssue(e, cert.id, cert.sample_id)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Revisión v{cert.version + 1}</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

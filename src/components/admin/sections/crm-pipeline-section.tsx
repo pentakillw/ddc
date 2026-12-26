@@ -136,7 +136,8 @@ export function CrmPipelineSection({
         return;
       }
       await onRefresh();
-      setFeedback({ type: 'ok', text: `Oportunidad movida a "${stage}".` });
+      const stageLabel = DEAL_STAGES.find((s) => s.key === stage)?.label ?? stage;
+      setFeedback({ type: 'ok', text: `Oportunidad movida a "${stageLabel}".` });
     } finally {
       setBusy(false);
     }
@@ -173,10 +174,13 @@ export function CrmPipelineSection({
       const res = await fetch(`/api/admin/crm/deals?id=${encodeURIComponent(dealId)}`, {
         method: 'DELETE',
       });
-      if (res.ok) {
-        await onRefresh();
-        setFeedback({ type: 'ok', text: 'Oportunidad eliminada.' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo eliminar la oportunidad.' });
+        return;
       }
+      await onRefresh();
+      setFeedback({ type: 'ok', text: 'Oportunidad eliminada.' });
     } finally {
       setBusy(false);
     }
@@ -357,7 +361,17 @@ export function CrmPipelineSection({
                 <select
                   aria-label="Ciclo"
                   value={billingCycle}
-                  onChange={(e) => setBillingCycle(e.target.value as 'monthly' | 'annual')}
+                  onChange={(e) => {
+                    const nextCycle = e.target.value as 'monthly' | 'annual';
+                    setBillingCycle(nextCycle);
+                    const base =
+                      planSlug === 'obra-esencial'
+                        ? 2900
+                        : planSlug === 'supervision-pro'
+                          ? 6900
+                          : 14900;
+                    setEstimatedValue(String(nextCycle === 'annual' ? base * 10 : base));
+                  }}
                   className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900"
                 >
                   <option value="monthly">Mensual</option>
@@ -684,16 +698,19 @@ export function CrmActivitiesSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ activityId: a.id, status: nextStatus }),
       });
-      if (res.ok) {
-        await onRefresh();
-        setFeedback({
-          type: 'ok',
-          text:
-            nextStatus === 'completed'
-              ? `Tarea "${a.subject}" marcada como completada.`
-              : `Tarea "${a.subject}" reabierta.`,
-        });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo actualizar la tarea.' });
+        return;
       }
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text:
+          nextStatus === 'completed'
+            ? `Tarea "${a.subject}" marcada como completada.`
+            : `Tarea "${a.subject}" reabierta.`,
+      });
     } finally {
       setBusy(false);
     }

@@ -81,6 +81,22 @@ export async function POST(request: Request) {
   const { admin, adminClient } = auth;
   const d = parsed.data;
 
+  let dueAtIso: string | null = null;
+  if (d.dueAt) {
+    const rawDue = d.dueAt.trim();
+    // Treat timezone-naive datetime-local values as America/Mexico_City (-06:00)
+    const dueDate = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(rawDue)
+      ? new Date(`${rawDue}-06:00`)
+      : new Date(rawDue);
+    if (Number.isNaN(dueDate.getTime())) {
+      return NextResponse.json(
+        { error: 'Fecha límite inválida. Selecciona una fecha y hora válidas.' },
+        { status: 400 }
+      );
+    }
+    dueAtIso = dueDate.toISOString();
+  }
+
   const { data: created, error } = await adminClient
     .from('crm_activities')
     .insert({
@@ -89,7 +105,7 @@ export async function POST(request: Request) {
       description: d.description || null,
       status: d.status,
       priority: d.priority,
-      due_at: d.dueAt ? new Date(d.dueAt).toISOString() : null,
+      due_at: dueAtIso,
       completed_at: d.status === 'completed' ? new Date().toISOString() : null,
       deal_id: d.dealId || null,
       tenant_id: d.tenantId || null,

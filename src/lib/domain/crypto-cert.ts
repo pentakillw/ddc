@@ -110,6 +110,19 @@ export interface CertificatePdfInput {
   resultsSummary: Array<{ label: string; value: string; status: string }>;
 }
 
+function sanitizeWinAnsi(value: string): string {
+  return value
+    .replace(/≥/g, '>=')
+    .replace(/≤/g, '<=')
+    .replace(/→/g, '->')
+    .replace(/←/g, '<-')
+    .replace(/[—–]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/…/g, '...')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+}
+
 export async function generateCertificatePdfBytes(
   input: CertificatePdfInput
 ): Promise<Uint8Array> {
@@ -173,7 +186,7 @@ export async function generateCertificatePdfBytes(
     color: rgb(0.9, 0.9, 0.92),
   });
 
-  page.drawText(`Folio Certificado: ${input.certificateCode} (v${input.version})`, {
+  page.drawText(sanitizeWinAnsi(`Folio Certificado: ${input.certificateCode} (v${input.version})`), {
     x: textStartX,
     y: height - 80,
     size: 9,
@@ -184,14 +197,14 @@ export async function generateCertificatePdfBytes(
   // Metadata section
   let y = height - 135;
   const drawField = (label: string, val: string) => {
-    page.drawText(label, {
+    page.drawText(sanitizeWinAnsi(label), {
       x: 40,
       y,
       size: 9,
       font: fontBold,
       color: rgb(0.35, 0.38, 0.42),
     });
-    page.drawText(val, {
+    page.drawText(sanitizeWinAnsi(val), {
       x: 195,
       y,
       size: 10,
@@ -241,9 +254,9 @@ export async function generateCertificatePdfBytes(
       : [{ label: 'Inspeccion de campo', value: 'Registrada en sistema', status: input.verdictLabel }];
 
   for (const row of rows.slice(0, 14)) {
-    page.drawText(row.label.slice(0, 36), { x: 48, y, size: 9, font: fontRegular, color: rgb(0.12, 0.12, 0.14) });
-    page.drawText(row.value.slice(0, 28), { x: 270, y, size: 9, font: fontRegular, color: rgb(0.12, 0.12, 0.14) });
-    page.drawText(row.status.slice(0, 18), { x: 445, y, size: 9, font: fontBold, color: rgb(0.12, 0.12, 0.14) });
+    page.drawText(sanitizeWinAnsi(row.label).slice(0, 36), { x: 48, y, size: 9, font: fontRegular, color: rgb(0.12, 0.12, 0.14) });
+    page.drawText(sanitizeWinAnsi(row.value).slice(0, 28), { x: 270, y, size: 9, font: fontRegular, color: rgb(0.12, 0.12, 0.14) });
+    page.drawText(sanitizeWinAnsi(row.status).slice(0, 18), { x: 445, y, size: 9, font: fontBold, color: rgb(0.12, 0.12, 0.14) });
     y -= 18;
   }
 

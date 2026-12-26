@@ -15,7 +15,25 @@ import {
 } from 'lucide-react';
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal';
 
-export function RegisterForm() {
+const PLAN_LABELS: Record<string, string> = {
+  'obra-esencial': 'Obra Esencial',
+  'supervision-pro': 'Supervisión Pro',
+  'laboratorio-corporativo': 'Laboratorio Corporativo',
+};
+
+interface RegisterFormProps {
+  initialPlanSlug?: 'obra-esencial' | 'supervision-pro' | 'laboratorio-corporativo';
+  initialBillingCycle?: 'monthly' | 'annual';
+  termsVersion?: string;
+  privacyVersion?: string;
+}
+
+export function RegisterForm({
+  initialPlanSlug = 'obra-esencial',
+  initialBillingCycle = 'monthly',
+  termsVersion = TERMS_VERSION,
+  privacyVersion = PRIVACY_VERSION,
+}: RegisterFormProps) {
   const [fullName, setFullName] = useState('');
   const [organizationName, setOrganizationName] = useState('');
   const [email, setEmail] = useState('');
@@ -60,6 +78,8 @@ export function RegisterForm() {
           organizationName,
           email,
           password,
+          planSlug: initialPlanSlug,
+          billingCycle: initialBillingCycle,
           acceptTerms,
           acceptPrivacy,
         }),
@@ -120,8 +140,8 @@ export function RegisterForm() {
             </div>
             <p className="text-xs text-zinc-400">
               Consentimientos registrados: Políticas de Uso{' '}
-              <strong className="text-zinc-200">v{TERMS_VERSION}</strong> y Aviso de Privacidad{' '}
-              <strong className="text-zinc-200">v{PRIVACY_VERSION}</strong>.
+              <strong className="text-zinc-200">v{termsVersion}</strong> y Aviso de Privacidad{' '}
+              <strong className="text-zinc-200">v{privacyVersion}</strong>.
             </p>
           </div>
         </div>
@@ -272,10 +292,14 @@ export function RegisterForm() {
       </div>
 
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-4 py-3 text-xs leading-relaxed text-amber-100">
-        <strong className="text-amber-300">Prueba gratuita de 7 días incluida:</strong> podrás
-        probar proyectos, inspecciones en obra, ensayos de concreto/terracerías y RNC sin costo.
-        La emisión de <strong>Certificados SHA-256 con QR</strong> se desbloquea al elegir y
-        activar un plan dentro del sistema.
+        <strong className="text-amber-300">
+          Prueba gratuita de 7 días incluida · Plan seleccionado:{' '}
+          {PLAN_LABELS[initialPlanSlug] ?? initialPlanSlug} (
+          {initialBillingCycle === 'annual' ? 'Anual' : 'Mensual'}):
+        </strong>{' '}
+        podrás probar proyectos, inspecciones en obra, ensayos de concreto/terracerías y RNC sin
+        costo. La emisión de <strong>Certificados SHA-256 con QR</strong> se desbloquea al activar
+        tu suscripción dentro del sistema.
       </div>
 
       {/* Mandatory Unchecked Legal Consent Checkboxes */}
@@ -302,7 +326,7 @@ export function RegisterForm() {
                 rel="noopener noreferrer"
                 className="ddc-dark-focus inline-flex items-center gap-1 font-semibold text-amber-300 underline underline-offset-4 hover:text-amber-200"
               >
-                <span>Políticas de Uso (v{TERMS_VERSION})</span>
+                <span>Políticas de Uso (v{termsVersion})</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
               .
@@ -331,7 +355,7 @@ export function RegisterForm() {
                 rel="noopener noreferrer"
                 className="ddc-dark-focus inline-flex items-center gap-1 font-semibold text-amber-300 underline underline-offset-4 hover:text-amber-200"
               >
-                <span>Aviso de Privacidad (v{PRIVACY_VERSION})</span>
+                <span>Aviso de Privacidad (v{privacyVersion})</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
               .

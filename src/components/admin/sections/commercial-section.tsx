@@ -611,13 +611,16 @@ export function CouponsSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ couponId: c.id, isActive: !c.is_active }),
       });
-      if (res.ok) {
-        await onRefresh();
-        setFeedback({
-          type: 'ok',
-          text: `Cupón ${c.code} ${!c.is_active ? 'activado' : 'desactivado'}.`,
-        });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo actualizar el estado del cupón.' });
+        return;
       }
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text: `Cupón ${c.code} ${!c.is_active ? 'activado' : 'desactivado'}.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -987,7 +990,10 @@ export function RefundsSection({
               id="ref-tenant"
               required
               value={tenantId}
-              onChange={(e) => setTenantId(e.target.value)}
+              onChange={(e) => {
+                setTenantId(e.target.value);
+                setInvoiceId('');
+              }}
               className="mt-1 min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
             >
               <option value="">Selecciona cliente...</option>

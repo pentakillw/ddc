@@ -13,7 +13,16 @@ const createBannerSchema = z.object({
   variant: z.enum(['info', 'warning', 'success', 'critical', 'promo']).default('info'),
   placement: z.enum(['all', 'public', 'workspace']).default('all'),
   ctaLabel: z.string().trim().max(60).optional().default(''),
-  ctaHref: z.string().trim().max(300).optional().default(''),
+  ctaHref: z
+    .string()
+    .trim()
+    .max(300)
+    .refine(
+      (val) => !val || val.startsWith('/') || /^https?:\/\//i.test(val),
+      'El enlace CTA debe iniciar con "/", "http://" o "https://".'
+    )
+    .optional()
+    .default(''),
   isActive: z.boolean().optional().default(true),
   dismissible: z.boolean().optional().default(true),
   priority: z.coerce.number().int().min(1).max(100).optional().default(10),

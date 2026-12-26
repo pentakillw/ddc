@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  ArrowLeft,
   BookOpen,
   Briefcase,
   Building2,
@@ -284,6 +285,7 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
   const [activeSection, setActiveSection] = useState<AdminSection>('overview');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [initialized, setInitialized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
 
@@ -385,63 +387,69 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
         fetch('/api/admin/audit', { cache: 'no-store' }),
       ]);
 
-      if (ovRes.ok) {
+      const failedEndpoints: string[] = [];
+      const checkOk = (res: Response, name: string) => {
+        if (!res.ok) failedEndpoints.push(`${name} (${res.status})`);
+        return res.ok;
+      };
+
+      if (checkOk(ovRes, 'overview')) {
         const d = await ovRes.json();
         setMetrics(d.metrics ?? EMPTY_METRICS);
       }
-      if (dealsRes.ok) {
+      if (checkOk(dealsRes, 'crm/deals')) {
         const d = await dealsRes.json();
         setCrmDeals(d.deals ?? []);
         setCrmSummary(d.summary ?? EMPTY_CRM_SUMMARY);
       }
-      if (actRes.ok) {
+      if (checkOk(actRes, 'crm/activities')) {
         const d = await actRes.json();
         setCrmActivities(d.activities ?? []);
       }
-      if (csmRes.ok) {
+      if (checkOk(csmRes, 'csm/accounts')) {
         const d = await csmRes.json();
         setCsmAccounts(d.accounts ?? []);
       }
-      if (tenRes.ok) {
+      if (checkOk(tenRes, 'tenants')) {
         const d = await tenRes.json();
         setTenants(d.tenants ?? []);
       }
-      if (usrRes.ok) {
+      if (checkOk(usrRes, 'users')) {
         const d = await usrRes.json();
         setUsers(d.users ?? []);
         setPlatformAdmins(d.platformAdmins ?? []);
       }
-      if (subRes.ok) {
+      if (checkOk(subRes, 'subscriptions')) {
         const d = await subRes.json();
         setSubscriptions(d.subscriptions ?? []);
       }
-      if (bilRes.ok) {
+      if (checkOk(bilRes, 'billing')) {
         const d = await bilRes.json();
         setInvoices(d.invoices ?? []);
       }
-      if (cpnRes.ok) {
+      if (checkOk(cpnRes, 'coupons')) {
         const d = await cpnRes.json();
         setCoupons(d.coupons ?? []);
         setRedemptions(d.redemptions ?? []);
       }
-      if (refRes.ok) {
+      if (checkOk(refRes, 'refunds')) {
         const d = await refRes.json();
         setRefunds(d.refunds ?? []);
       }
-      if (leadRes.ok) {
+      if (checkOk(leadRes, 'leads')) {
         const d = await leadRes.json();
         setLeads(d.leads ?? []);
       }
-      if (supRes.ok) {
+      if (checkOk(supRes, 'support')) {
         const d = await supRes.json();
         setTickets(d.tickets ?? []);
       }
-      if (emlRes.ok) {
+      if (checkOk(emlRes, 'emails')) {
         const d = await emlRes.json();
         setEmailLogs(d.logs ?? []);
         if (d.providerStatus) setEmailProvider(d.providerStatus);
       }
-      if (schRes.ok) {
+      if (checkOk(schRes, 'schedule')) {
         const d = await schRes.json();
         setScheduleWindows(d.schedule?.windows ?? []);
         setScheduleSummary(d.schedule?.scheduleSummary ?? '');
@@ -449,23 +457,30 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
         setOnlineSlaText(d.onlineSlaText ?? '');
         setOfflineSlaText(d.offlineSlaText ?? '');
       }
-      if (banRes.ok) {
+      if (checkOk(banRes, 'banners')) {
         const d = await banRes.json();
         setBanners(d.banners ?? []);
       }
-      if (legRes.ok) {
+      if (checkOk(legRes, 'legal')) {
         const d = await legRes.json();
         setLegalTerms(d.documents?.terms ?? null);
         setLegalPrivacy(d.documents?.privacy ?? null);
       }
-      if (setRes.ok) {
+      if (checkOk(setRes, 'settings')) {
         const d = await setRes.json();
         if (d.settings) setPlatformSettings(d.settings);
       }
-      if (audRes.ok) {
+      if (checkOk(audRes, 'audit')) {
         const d = await audRes.json();
         setAuditLogs(d.logs ?? []);
         setReportedErrors(d.reportedErrors ?? []);
+      }
+
+      if (failedEndpoints.length > 0) {
+        setFeedback({
+          type: 'error',
+          text: `Algunos módulos no pudieron sincronizarse (${failedEndpoints.slice(0, 3).join(', ')}${failedEndpoints.length > 3 ? ` y ${failedEndpoints.length - 3} más` : ''}).`,
+        });
       }
     } catch {
       setFeedback({
@@ -474,6 +489,7 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
       });
     } finally {
       setLoading(false);
+      setInitialized(true);
     }
   }, []);
 
@@ -719,7 +735,7 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
             ) : null}
 
             {/* Active Section Content */}
-            {loading ? (
+            {loading && !initialized ? (
               <div className="flex items-center justify-center gap-2 py-20 text-sm text-zinc-500">
                 <Loader2 className="h-5 w-5 animate-spin text-orange-600" />
                 <span>Sincronizando datos reales de la plataforma DDC...</span>
@@ -940,6 +956,9 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Todas las secciones de /admin"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMoreOpen(false);
+          }}
         >
           <div className="max-h-[82vh] w-full overflow-y-auto rounded-t-2xl border-t border-zinc-700 bg-[#18181b] p-5 text-white">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
@@ -982,6 +1001,27 @@ export function AdminConsoleClient({ adminProfile }: AdminConsoleClientProps) {
                   })}
                 </div>
               ))}
+              <div className="space-y-2 border-t border-zinc-800 pt-4">
+                <Link
+                  href="/dashboard"
+                  onClick={() => setMobileMoreOpen(false)}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 text-sm font-semibold text-zinc-100 hover:bg-zinc-800"
+                >
+                  <ArrowLeft className="h-4 w-4 text-amber-400" />
+                  <span>Ir al Workspace (/dashboard)</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch('/api/auth/logout', { method: 'POST' });
+                    window.location.href = '/login';
+                  }}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-red-900/60 bg-red-950/40 px-4 text-sm font-semibold text-red-200 hover:bg-red-950/70"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Cerrar sesión</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

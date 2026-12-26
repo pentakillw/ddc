@@ -6,6 +6,7 @@ import { getAppUrl, getSupabaseConfig } from '@/lib/supabase/config';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal';
+import { getLegalDocumentServer } from '@/lib/legal-server';
 import { sendWelcomeConfirmationEmail } from '@/lib/email/transactional';
 
 export const dynamic = 'force-dynamic';
@@ -113,11 +114,47 @@ export async function POST(request: Request) {
   const userAgent = (request.headers.get('user-agent') || 'unknown').slice(0, 500);
   const appUrl = getAppUrl();
 
+  const adminClient = createSupabaseAdminClient();
+
+  // Check platform registration policy (allowPublicSignup, trialDays) & dynamic legal versions
+  let trialDays = 7;
+  if (adminClient) {
+    const { data: policyRow } = await adminClient
+      .from('platform_settings')
+      .select('value')
+      .eq('key', 'registration_policy')
+      .maybeSingle();
+
+    const policy = (policyRow?.value ?? null) as
+      | { allowPublicSignup?: boolean; trialDays?: number }
+      | null;
+    if (policy && policy.allowPublicSignup === false) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            'El registro público está temporalmente pausado. Contáctanos para activar el acceso de tu organización.',
+        },
+        { status: 403 }
+      );
+    }
+    if (policy && typeof policy.trialDays === 'number' && policy.trialDays >= 1 && policy.trialDays <= 90) {
+      trialDays = policy.trialDays;
+    }
+  }
+
+  const [termsDoc, privacyDoc] = await Promise.all([
+    getLegalDocumentServer('terms'),
+    getLegalDocumentServer('privacy'),
+  ]);
+  const activeTermsVersion = termsDoc.version || TERMS_VERSION;
+  const activePrivacyVersion = privacyDoc.version || PRIVACY_VERSION;
+
   const userMetadata = {
     full_name: data.fullName,
     organization_name: data.organizationName,
-    terms_version: TERMS_VERSION,
-    privacy_version: PRIVACY_VERSION,
+    terms_version: activeTermsVersion,
+    privacy_version: activePrivacyVersion,
     accepted_at: acceptedAt,
     ip_hash: ipHash,
     user_agent: userAgent,
@@ -125,7 +162,6 @@ export async function POST(request: Request) {
     billing_cycle: data.billingCycle,
   };
 
-  const adminClient = createSupabaseAdminClient();
   const hasCustomMailer = Boolean(
     (process.env.RESEND_API_KEY?.trim() &&
       !process.env.RESEND_API_KEY.includes('YOUR_RESEND')) ||
@@ -136,18 +172,21 @@ export async function POST(request: Request) {
     if (!adminClient) return;
 
     // 1) Record immutable consent
-    await adminClient.from('user_consents').insert({
+    const { error: consentErr } = await adminClient.from('user_consents').insert({
       user_id: userId,
       email: data.email.toLowerCase(),
-      terms_version: TERMS_VERSION,
-      privacy_version: PRIVACY_VERSION,
+      terms_version: activeTermsVersion,
+      privacy_version: activePrivacyVersion,
       accepted_at: acceptedAt,
       ip_hash: ipHash,
       user_agent: userAgent,
     });
+    if (consentErr) {
+      console.error('[register] Failed to insert user_consents:', consentErr.message);
+    }
 
-    // 2) Bootstrap organization, profile, owner role, tenant_member & 7-day trial subscription
-    const { data: orgRow } = await adminClient
+    // 2) Bootstrap organization, profile, owner role, tenant_member & trial subscription
+    const { data: orgRow, error: orgErr } = await adminClient
       .from('organizations')
       .insert({
         name: data.organizationName,
@@ -156,73 +195,101 @@ export async function POST(request: Request) {
       .select('id')
       .single();
 
-    if (orgRow?.id) {
-      await adminClient.from('profiles').insert({
-        id: userId,
+    if (orgErr || !orgRow?.id) {
+      console.error('[register] Failed to create organization:', orgErr?.message);
+      return;
+    }
+
+    const { error: profileErr } = await adminClient.from('profiles').insert({
+      id: userId,
+      tenant_id: orgRow.id,
+      full_name: data.fullName,
+      role: 'admin',
+      is_active: true,
+    });
+    if (profileErr) {
+      console.error('[register] Failed to create profile:', profileErr.message);
+    }
+
+    const { data: ownerRole, error: roleErr } = await adminClient
+      .from('roles')
+      .insert({
         tenant_id: orgRow.id,
-        full_name: data.fullName,
-        role: 'admin',
-        is_active: true,
-      });
+        slug: 'propietario',
+        name: 'Propietario / Administrador',
+        description: 'Control total de la organización, proyectos, roles y facturación.',
+        is_system: true,
+        is_owner: true,
+      })
+      .select('id')
+      .single();
 
-      const { data: ownerRole } = await adminClient
-        .from('roles')
-        .insert({
-          tenant_id: orgRow.id,
-          slug: 'propietario',
-          name: 'Propietario / Administrador',
-          description: 'Control total de la organización, proyectos, roles y facturación.',
-          is_system: true,
-          is_owner: true,
-        })
-        .select('id')
-        .single();
+    if (roleErr) {
+      console.error('[register] Failed to create owner role:', roleErr.message);
+    }
 
-      if (ownerRole?.id) {
-        const { data: allPerms } = await adminClient
-          .from('permissions')
-          .select('id');
+    if (ownerRole?.id) {
+      const { data: allPerms } = await adminClient
+        .from('permissions')
+        .select('id');
 
-        if (allPerms && allPerms.length > 0) {
-          await adminClient.from('role_permissions').insert(
-            allPerms.map((p) => ({
-              role_id: ownerRole.id,
-              permission_id: p.id,
-              tenant_id: orgRow.id,
-            }))
-          );
+      if (allPerms && allPerms.length > 0) {
+        const { error: rpErr } = await adminClient.from('role_permissions').insert(
+          allPerms.map((p) => ({
+            role_id: ownerRole.id,
+            permission_id: p.id,
+            tenant_id: orgRow.id,
+          }))
+        );
+        if (rpErr) {
+          console.error('[register] Failed to assign role_permissions:', rpErr.message);
         }
-
-        await adminClient.from('tenant_members').insert({
-          tenant_id: orgRow.id,
-          user_id: userId,
-          role_id: ownerRole.id,
-          is_owner: true,
-          is_active: true,
-        });
       }
 
-      const { data: planRow } = await adminClient
+      const { error: tmErr } = await adminClient.from('tenant_members').insert({
+        tenant_id: orgRow.id,
+        user_id: userId,
+        role_id: ownerRole.id,
+        is_owner: true,
+        is_active: true,
+      });
+      if (tmErr) {
+        console.error('[register] Failed to insert tenant_members:', tmErr.message);
+      }
+    }
+
+    let { data: planRow } = await adminClient
+      .from('plans')
+      .select('id')
+      .eq('slug', data.planSlug)
+      .maybeSingle();
+
+    if (!planRow?.id && data.planSlug !== 'obra-esencial') {
+      const fallback = await adminClient
         .from('plans')
         .select('id')
         .eq('slug', 'obra-esencial')
         .maybeSingle();
+      planRow = fallback.data;
+    }
 
-      if (planRow?.id) {
-        const trialPeriodEnd = new Date(
-          Date.now() + 7 * 24 * 60 * 60 * 1000
-        ).toISOString();
+    if (planRow?.id) {
+      const trialPeriodEnd = new Date(
+        Date.now() + trialDays * 24 * 60 * 60 * 1000
+      ).toISOString();
 
-        await adminClient.from('subscriptions').insert({
-          tenant_id: orgRow.id,
-          plan_id: planRow.id,
-          status: 'trialing',
-          billing_cycle: 'monthly',
-          provider: 'manual',
-          current_period_start: acceptedAt,
-          current_period_end: trialPeriodEnd,
-          notes: 'Prueba gratuita de 7 días sin emisión de Certificados QR.',
-        });
+      const { error: subErr } = await adminClient.from('subscriptions').insert({
+        tenant_id: orgRow.id,
+        plan_id: planRow.id,
+        status: 'trialing',
+        billing_cycle: data.billingCycle,
+        provider: 'manual',
+        current_period_start: acceptedAt,
+        current_period_end: trialPeriodEnd,
+        notes: `Prueba gratuita de ${trialDays} días sin emisión de Certificados QR.`,
+      });
+      if (subErr) {
+        console.error('[register] Failed to create trial subscription:', subErr.message);
       }
     }
   }
@@ -261,8 +328,8 @@ export async function POST(request: Request) {
       fullName: data.fullName,
       organizationName: data.organizationName,
       confirmationUrl,
-      termsVersion: TERMS_VERSION,
-      privacyVersion: PRIVACY_VERSION,
+      termsVersion: activeTermsVersion,
+      privacyVersion: activePrivacyVersion,
       acceptedAtIso: acceptedAt,
     });
 
@@ -272,8 +339,8 @@ export async function POST(request: Request) {
         requiresEmailConfirmation: true,
         emailDelivery: emailResult,
         consent: {
-          termsVersion: TERMS_VERSION,
-          privacyVersion: PRIVACY_VERSION,
+          termsVersion: activeTermsVersion,
+          privacyVersion: activePrivacyVersion,
           acceptedAt,
         },
         message:
@@ -329,8 +396,8 @@ export async function POST(request: Request) {
       await supabase.from('user_consents').insert({
         user_id: signUpData.user.id,
         email: data.email.toLowerCase(),
-        terms_version: TERMS_VERSION,
-        privacy_version: PRIVACY_VERSION,
+        terms_version: activeTermsVersion,
+        privacy_version: activePrivacyVersion,
         accepted_at: acceptedAt,
         ip_hash: ipHash,
         user_agent: userAgent,
@@ -343,8 +410,8 @@ export async function POST(request: Request) {
       ok: true,
       requiresEmailConfirmation: !signUpData.session,
       consent: {
-        termsVersion: TERMS_VERSION,
-        privacyVersion: PRIVACY_VERSION,
+        termsVersion: activeTermsVersion,
+        privacyVersion: activePrivacyVersion,
         acceptedAt,
       },
       message: signUpData.session

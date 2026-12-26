@@ -56,6 +56,7 @@ export function SiteAnnouncementBanner({
   banners,
   theme = 'dark',
 }: SiteAnnouncementBannerProps) {
+  const [hydrated, setHydrated] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -67,6 +68,8 @@ export function SiteAnnouncementBanner({
       }
     } catch {
       // Ignore storage errors
+    } finally {
+      setHydrated(true);
     }
   }, []);
 
@@ -82,6 +85,7 @@ export function SiteAnnouncementBanner({
     });
   }
 
+  if (!hydrated) return null;
   const visible = banners.filter((b) => !dismissedIds.includes(b.id));
   if (visible.length === 0) return null;
 
@@ -131,7 +135,7 @@ export function SiteAnnouncementBanner({
                     type="button"
                     onClick={() => dismiss(banner.id)}
                     aria-label={`Cerrar aviso: ${banner.title}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md opacity-75 hover:opacity-100"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md opacity-75 hover:opacity-100"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>

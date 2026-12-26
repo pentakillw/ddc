@@ -89,6 +89,13 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'RNC no encontrada' }, { status: 404 });
   }
 
+  if (current.status === 'closed' && status !== 'closed') {
+    return NextResponse.json(
+      { error: 'Una No Conformidad cerrada es inmutable y no puede reabrirse.' },
+      { status: 409 }
+    );
+  }
+
   const nextRootCause = root_cause ?? current.root_cause;
   const nextCorrectiveAction = corrective_action ?? current.corrective_action;
 

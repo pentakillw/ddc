@@ -192,5 +192,5 @@ export async function POST(request: Request) {
     after_data: { certificate_code: certificateCode, sha256_hash: sha256Hash, verify_token: verifyToken },
   });
 
-  return NextResponse.json({ data: cert }, { status: 201 });
+  return NextResponse.json({ data: { ...cert, project_name: projectName } }, { status: 201 });
 }

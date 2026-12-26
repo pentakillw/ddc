@@ -97,12 +97,18 @@ export async function POST(request: Request) {
     const { couponId, tenantId, notes } = parsed.data;
     const { data: coupon } = await adminClient
       .from('coupons')
-      .select('id, code, is_active, max_redemptions, times_redeemed')
+      .select('id, code, is_active, max_redemptions, times_redeemed, valid_until')
       .eq('id', couponId)
       .maybeSingle();
 
     if (!coupon || !coupon.is_active) {
       return NextResponse.json({ error: 'Cupón inactivo o no encontrado.' }, { status: 400 });
+    }
+    if (coupon.valid_until && new Date(coupon.valid_until).getTime() < Date.now()) {
+      return NextResponse.json(
+        { error: 'Este cupón ya expiró y no puede aplicarse.' },
+        { status: 409 }
+      );
     }
     if (
       coupon.max_redemptions !== null &&
@@ -165,6 +171,21 @@ export async function POST(request: Request) {
     );
   }
 
+  let validUntilIso: string | null = null;
+  if (parsed.data.validUntil) {
+    const rawDate = parsed.data.validUntil.trim();
+    const dateObj = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? new Date(`${rawDate}T23:59:59-06:00`)
+      : new Date(rawDate);
+    if (Number.isNaN(dateObj.getTime())) {
+      return NextResponse.json(
+        { error: 'Fecha de vencimiento inválida para el cupón.' },
+        { status: 400 }
+      );
+    }
+    validUntilIso = dateObj.toISOString();
+  }
+
   const { data: created, error } = await adminClient
     .from('coupons')
     .insert({
@@ -174,7 +195,7 @@ export async function POST(request: Request) {
       discount_value: parsed.data.discountValue,
       max_redemptions: parsed.data.maxRedemptions ?? null,
       duration_months: parsed.data.durationMonths ?? null,
-      valid_until: parsed.data.validUntil ? new Date(parsed.data.validUntil).toISOString() : null,
+      valid_until: validUntilIso,
       applies_to_plans: parsed.data.appliesToPlans,
       is_active: true,
       created_by: admin.userId,

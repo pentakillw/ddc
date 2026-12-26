@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Plus, CheckCircle2, X } from 'lucide-react';
 import { StatusBadge, rncSeverityToTone } from '@/components/ui/status-badge';
@@ -21,15 +21,22 @@ interface RncClientProps {
   initialRncs: NonConformityRecord[];
   projects: ProjectRecord[];
   samples: SampleRecord[];
+  initialSelectedId?: string;
 }
 
-export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
+export function RncClient({ initialRncs, projects, samples, initialSelectedId }: RncClientProps) {
   const router = useRouter();
   const [rncs, setRncs] = useState(initialRncs);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedRnc, setSelectedRnc] = useState<NonConformityRecord | null>(
-    initialRncs[0] ?? null
+    (initialSelectedId ? initialRncs.find((r) => r.id === initialSelectedId) : null) ??
+      initialRncs[0] ??
+      null
   );
+
+  useEffect(() => {
+    setRncs(initialRncs);
+  }, [initialRncs]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
@@ -40,6 +47,11 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState<RncSeverity>('high');
   const [assignedTo, setAssignedTo] = useState('');
+
+  const projectSamples = useMemo(
+    () => samples.filter((s) => !projectId || s.project_id === projectId),
+    [samples, projectId]
+  );
 
   // Closure form
   const [rootCause, setRootCause] = useState(selectedRnc?.root_cause ?? '');
@@ -169,7 +181,10 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
                 id="rnc-project"
                 required
                 value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
+                onChange={(e) => {
+                  setProjectId(e.target.value);
+                  setSampleId('');
+                }}
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
               >
                 <option value="">Selecciona proyecto</option>
@@ -191,7 +206,7 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
               >
                 <option value="">Sin muestreo vinculado</option>
-                {samples.map((s) => (
+                {projectSamples.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.folio} — {s.element_name}
                   </option>
@@ -206,6 +221,7 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
                 id="rnc-title"
                 type="text"
                 required
+                minLength={3}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
@@ -234,6 +250,7 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
               <textarea
                 id="rnc-desc"
                 required
+                minLength={5}
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -286,11 +303,12 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
             {/* Mobile Cards */}
             <div className="space-y-3 lg:hidden">
               {rncs.map((rnc) => (
-                <article
+                <button
                   key={rnc.id}
+                  type="button"
                   onClick={() => selectRnc(rnc)}
-                  className={`rounded-xl border bg-white p-4 shadow-sm ${
-                    selectedRnc?.id === rnc.id ? 'border-orange-500' : 'border-slate-200'
+                  className={`w-full text-left rounded-xl border bg-white p-4 shadow-sm transition-colors ${
+                    selectedRnc?.id === rnc.id ? 'border-orange-500 ring-1 ring-orange-500/30' : 'border-slate-200'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -304,7 +322,7 @@ export function RncClient({ initialRncs, projects, samples }: RncClientProps) {
                   <p className="mt-1 text-xs text-slate-600">
                     Estado: {RNC_STATUS_LABELS[rnc.status]}
                   </p>
-                </article>
+                </button>
               ))}
             </div>
 

@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export default async function InspectionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ new?: string; selected?: string }>;
+  searchParams: Promise<{ new?: string; selected?: string; front?: string }>;
 }) {
   const [params, samples, ctx] = await Promise.all([
     searchParams,
@@ -22,6 +22,7 @@ export default async function InspectionsPage({
       fronts={ctx.fronts}
       initialOpenCreate={params.new === '1'}
       initialSelectedId={params.selected}
+      initialFrontId={params.front}
     />
   );
 }

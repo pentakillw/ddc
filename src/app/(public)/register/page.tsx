@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { ShieldCheck } from 'lucide-react';
 import { RegisterForm } from '@/components/auth/register-form';
 import { DdcLogo } from '@/components/ui/ddc-logo';
+import { getLegalDocumentServer } from '@/lib/legal-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,26 @@ export const metadata: Metadata = {
     'Registra tu organización en DDC con consentimiento legal versionado y confirmación de correo electrónico.',
 };
 
-export default async function RegisterPage() {
+const VALID_PLANS = new Set(['obra-esencial', 'supervision-pro', 'laboratorio-corporativo']);
+
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ plan?: string; cycle?: string }>;
+}) {
+  const [params, termsDoc, privacyDoc] = await Promise.all([
+    searchParams,
+    getLegalDocumentServer('terms'),
+    getLegalDocumentServer('privacy'),
+  ]);
+
+  const initialPlanSlug =
+    params.plan && VALID_PLANS.has(params.plan)
+      ? (params.plan as 'obra-esencial' | 'supervision-pro' | 'laboratorio-corporativo')
+      : undefined;
+  const initialBillingCycle =
+    params.cycle === 'annual' || params.cycle === 'monthly' ? params.cycle : undefined;
+
   return (
     <div className="flex min-h-[calc(100vh-5rem)] items-center justify-center bg-[#0f1115] px-4 py-14 sm:px-6">
       <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#141720] p-6 shadow-2xl sm:p-8">
@@ -32,7 +52,12 @@ export default async function RegisterPage() {
           <DdcLogo variant="emblem" size="lg" priority className="self-start sm:self-center" />
         </div>
 
-        <RegisterForm />
+        <RegisterForm
+          initialPlanSlug={initialPlanSlug}
+          initialBillingCycle={initialBillingCycle}
+          termsVersion={termsDoc.version}
+          privacyVersion={privacyDoc.version}
+        />
       </div>
     </div>
   );

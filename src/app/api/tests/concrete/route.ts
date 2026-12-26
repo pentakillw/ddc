@@ -57,6 +57,15 @@ export async function POST(request: Request) {
   });
 
   const nowIso = new Date().toISOString();
+
+  // Preserve original scheduled_break_date when recording results on an existing scheduled cylinder
+  const { data: existingSpecimen } = await supabase
+    .from('concrete_specimens')
+    .select('scheduled_break_date')
+    .eq('sample_id', input.sample_id)
+    .eq('specimen_code', input.specimen_code)
+    .maybeSingle();
+
   const { data: specimen, error } = await supabase
     .from('concrete_specimens')
     .upsert(
@@ -65,7 +74,7 @@ export async function POST(request: Request) {
         sample_id: input.sample_id,
         specimen_code: input.specimen_code,
         age_days: input.age_days,
-        scheduled_break_date: nowIso.slice(0, 10),
+        scheduled_break_date: existingSpecimen?.scheduled_break_date ?? nowIso.slice(0, 10),
         tested_at: nowIso,
         diameter_cm: input.diameter_cm,
         target_fc_kg_cm2: input.target_fc_kg_cm2,

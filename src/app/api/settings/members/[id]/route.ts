@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireTenantPermission } from '@/lib/rbac-server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,6 +108,17 @@ export async function PATCH(
       { error: updError.message || 'No se pudo actualizar el miembro.' },
       { status: 400 }
     );
+  }
+
+  // Keep profiles.is_active in sync when member activation status changes
+  if (parsed.data.isActive !== undefined) {
+    const adminClient = createSupabaseAdminClient();
+    const writer = adminClient ?? supabase;
+    await writer
+      .from('profiles')
+      .update({ is_active: nextIsActive })
+      .eq('id', member.user_id)
+      .eq('tenant_id', profile.tenant_id);
   }
 
   await supabase.from('audit_logs').insert({

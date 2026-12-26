@@ -40,8 +40,21 @@ export function CsmSuccessSection({
   const [bandFilter, setBandFilter] = useState<'all' | 'healthy' | 'at_risk' | 'critical'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(accounts[0]?.tenant_id ?? null);
 
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return accounts.filter((a) => {
+      if (bandFilter !== 'all' && a.health_band !== bandFilter) return false;
+      if (!q) return true;
+      return (
+        a.tenant_name.toLowerCase().includes(q) ||
+        a.plan_name.toLowerCase().includes(q) ||
+        (a.fiscal_rfc ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, search, bandFilter]);
+
   const selected =
-    accounts.find((a) => a.tenant_id === selectedId) ?? accounts[0] ?? null;
+    filtered.find((a) => a.tenant_id === selectedId) ?? filtered[0] ?? null;
 
   // Editable CSM + CFDI 4.0 form for selected account
   const [lifecycleStage, setLifecycleStage] =
@@ -73,19 +86,6 @@ export function CsmSuccessSection({
     setFiscalCp(selected.fiscal_cp ?? '');
     setFiscalUsoCfdi(selected.fiscal_uso_cfdi ?? 'G03');
   }, [selected]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return accounts.filter((a) => {
-      if (bandFilter !== 'all' && a.health_band !== bandFilter) return false;
-      if (!q) return true;
-      return (
-        a.tenant_name.toLowerCase().includes(q) ||
-        a.plan_name.toLowerCase().includes(q) ||
-        (a.fiscal_rfc ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [accounts, search, bandFilter]);
 
   const healthyCount = accounts.filter((a) => a.health_band === 'healthy').length;
   const atRiskCount = accounts.filter((a) => a.health_band === 'at_risk').length;

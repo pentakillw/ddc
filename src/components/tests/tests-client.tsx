@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FlaskConical, Mountain, Plus, CheckCircle2, XCircle } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -33,13 +33,25 @@ export function TestsClient({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
-  const editableSamples = useMemo(
-    () => samples.filter((s) => s.status !== 'certified'),
+  useEffect(() => {
+    setConcreteRows(initialConcrete);
+  }, [initialConcrete]);
+
+  useEffect(() => {
+    setSoilRows(initialSoil);
+  }, [initialSoil]);
+
+  const concreteSamples = useMemo(
+    () => samples.filter((s) => s.status !== 'certified' && s.type !== 'soil'),
+    [samples]
+  );
+  const soilSamples = useMemo(
+    () => samples.filter((s) => s.status !== 'certified' && s.type !== 'concrete'),
     [samples]
   );
 
   // Concrete form state
-  const [cSampleId, setCSampleId] = useState(editableSamples[0]?.id ?? '');
+  const [cSampleId, setCSampleId] = useState(concreteSamples[0]?.id ?? '');
   const [specimenCode, setSpecimenCode] = useState('');
   const [ageDays, setAgeDays] = useState('28');
   const [diameterCm, setDiameterCm] = useState('15');
@@ -47,7 +59,7 @@ export function TestsClient({
   const [loadKn, setLoadKn] = useState('');
 
   // Soil form state
-  const [sSampleId, setSSampleId] = useState(editableSamples[0]?.id ?? '');
+  const [sSampleId, setSSampleId] = useState(soilSamples[0]?.id ?? '');
   const [layerName, setLayerName] = useState('');
   const [stationChainage, setStationChainage] = useState('');
   const [pvsmLab, setPvsmLab] = useState('1950');
@@ -251,7 +263,7 @@ export function TestsClient({
                   className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                 >
                   <option value="">Selecciona muestreo</option>
-                  {editableSamples.map((s) => (
+                  {concreteSamples.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.folio} — {s.element_name}
                     </option>
@@ -475,7 +487,7 @@ export function TestsClient({
                   className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                 >
                   <option value="">Selecciona muestreo</option>
-                  {editableSamples.map((s) => (
+                  {soilSamples.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.folio} — {s.element_name}
                     </option>

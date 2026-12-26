@@ -101,6 +101,8 @@ export default async function PublicVerifyPage({
               id="verify-code-input"
               name="code"
               type="text"
+              required
+              minLength={3}
               defaultValue={isLookupLanding ? '' : decodedCode}
               placeholder="Ej. DDC-CERT-YYYYMMDD-XXXXXXXX"
               className="min-h-[44px] flex-1 rounded-lg border border-slate-300 px-3.5 font-mono text-sm"

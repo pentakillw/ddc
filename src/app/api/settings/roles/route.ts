@@ -213,13 +213,19 @@ export async function POST(request: Request) {
     .map((p) => p.id as string);
 
   if (matchedIds.length > 0) {
-    await supabase.from('role_permissions').insert(
+    const { error: permErr } = await supabase.from('role_permissions').insert(
       matchedIds.map((permissionId) => ({
         role_id: createdRole.id,
         permission_id: permissionId,
         tenant_id: profile.tenant_id,
       }))
     );
+    if (permErr) {
+      return NextResponse.json(
+        { error: permErr.message || 'El rol fue creado, pero falló la asignación de permisos.' },
+        { status: 500 }
+      );
+    }
   }
 
   await supabase.from('audit_logs').insert({

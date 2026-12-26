@@ -91,13 +91,16 @@ export function BannersSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bannerId: b.id, isActive: !b.is_active }),
       });
-      if (res.ok) {
-        await onRefresh();
-        setFeedback({
-          type: 'ok',
-          text: `Banner "${b.title}" ${!b.is_active ? 'activado' : 'pausado'}.`,
-        });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo cambiar el estado del banner.' });
+        return;
       }
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text: `Banner "${b.title}" ${!b.is_active ? 'activado' : 'pausado'}.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -110,10 +113,13 @@ export function BannersSection({
       const res = await fetch(`/api/admin/banners?id=${encodeURIComponent(bannerId)}`, {
         method: 'DELETE',
       });
-      if (res.ok) {
-        await onRefresh();
-        setFeedback({ type: 'ok', text: 'Banner eliminado.' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo eliminar el banner.' });
+        return;
       }
+      await onRefresh();
+      setFeedback({ type: 'ok', text: 'Banner eliminado.' });
     } finally {
       setBusy(false);
     }

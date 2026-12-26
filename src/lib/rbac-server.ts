@@ -31,12 +31,19 @@ export async function requireTenantPermission(
     )
     .eq('tenant_id', profile.tenant_id)
     .eq('user_id', user.id)
-    .eq('is_active', true)
     .maybeSingle();
 
   let grantedPermissions = new Set<PermissionKey>();
 
   if (!memberError && memberRow) {
+    if (!memberRow.is_active) {
+      return {
+        error: NextResponse.json(
+          { error: 'Tu membresía en esta organización está desactivada.' },
+          { status: 403 }
+        ),
+      };
+    }
     const roleJoin = memberRow.roles as
       | {
           is_owner?: boolean;

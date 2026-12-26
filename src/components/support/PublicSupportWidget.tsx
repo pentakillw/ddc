@@ -307,6 +307,7 @@ export function PublicSupportWidget({ initialSchedule }: PublicSupportWidgetProp
                   {selectedTopic.ctaHref && selectedTopic.ctaLabel && (
                     <Link
                       href={selectedTopic.ctaHref}
+                      onClick={() => setIsOpen(false)}
                       className="ddc-dark-focus mt-2 inline-flex min-h-[36px] items-center font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200"
                     >
                       {selectedTopic.ctaLabel} →

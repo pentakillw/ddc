@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Layers } from 'lucide-react';
 import { getActivePlansServer } from '@/lib/pricing-server';
-import { evaluateSupportSchedule } from '@/lib/support-schedule';
+import { getSupportScheduleStatusServer } from '@/lib/support-schedule';
 import { PricingClient } from '@/components/public/pricing-client';
 
 export const dynamic = 'force-dynamic';
@@ -13,8 +13,10 @@ export const metadata: Metadata = {
 };
 
 export default async function PreciosPage() {
-  const plans = await getActivePlansServer();
-  const schedule = evaluateSupportSchedule();
+  const [plans, schedule] = await Promise.all([
+    getActivePlansServer(),
+    getSupportScheduleStatusServer(),
+  ]);
 
   return (
     <div className="bg-[#0f1115] text-zinc-100">

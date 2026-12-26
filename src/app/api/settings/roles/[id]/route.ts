@@ -113,20 +113,33 @@ export async function PATCH(
       .filter((p) => wantedSet.has(`${p.module}:${p.action}`))
       .map((p) => p.id as string);
 
-    await supabase
+    const { error: delPermErr } = await supabase
       .from('role_permissions')
       .delete()
       .eq('role_id', id)
       .eq('tenant_id', profile.tenant_id);
 
+    if (delPermErr) {
+      return NextResponse.json(
+        { error: delPermErr.message || 'No se pudieron actualizar los permisos del rol.' },
+        { status: 500 }
+      );
+    }
+
     if (matchedIds.length > 0) {
-      await supabase.from('role_permissions').insert(
+      const { error: insPermErr } = await supabase.from('role_permissions').insert(
         matchedIds.map((permissionId) => ({
           role_id: id,
           permission_id: permissionId,
           tenant_id: profile.tenant_id,
         }))
       );
+      if (insPermErr) {
+        return NextResponse.json(
+          { error: insPermErr.message || 'No se pudieron guardar los nuevos permisos del rol.' },
+          { status: 500 }
+        );
+      }
     }
   }
 

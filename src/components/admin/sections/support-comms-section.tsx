@@ -237,10 +237,13 @@ export function LeadsSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source: lead.source, id: lead.id, status }),
       });
-      if (res.ok) {
-        await onRefresh();
-        setFeedback({ type: 'ok', text: `Prospecto ${lead.reference} marcado como ${status}.` });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo actualizar el estado del prospecto.' });
+        return;
       }
+      await onRefresh();
+      setFeedback({ type: 'ok', text: `Prospecto ${lead.reference} marcado como ${status}.` });
     } finally {
       setBusy(false);
     }

@@ -503,6 +503,35 @@ export function UsersSection({
     }
   }
 
+  async function handleTogglePlatformAdmin(pa: PlatformAdminRecord) {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: pa.email,
+          fullName: pa.full_name || pa.email,
+          role: pa.role,
+          isActive: !pa.is_active,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'No se pudo actualizar el operador.' });
+        return;
+      }
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text: `Operador ${pa.email} ${!pa.is_active ? 'reactivado' : 'desactivado'}.`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Info Callout */}
@@ -770,6 +799,14 @@ export function UsersSection({
                 >
                   {pa.is_active ? 'Activo' : 'Inactivo'}
                 </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleTogglePlatformAdmin(pa)}
+                  className="min-h-[34px] rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  {pa.is_active ? 'Desactivar' : 'Reactivar'}
+                </button>
               </div>
             </div>
           ))}

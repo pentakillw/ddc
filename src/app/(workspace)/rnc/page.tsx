@@ -8,8 +8,13 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export default async function RncPage() {
-  const [rncs, samples, ctx] = await Promise.all([
+export default async function RncPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ selected?: string }>;
+}) {
+  const [params, rncs, samples, ctx] = await Promise.all([
+    searchParams,
     getNonConformities(),
     getSamples(),
     getWorkspaceContext(),
@@ -20,6 +25,7 @@ export default async function RncPage() {
       initialRncs={rncs}
       projects={ctx.projects}
       samples={samples}
+      initialSelectedId={params.selected}
     />
   );
 }

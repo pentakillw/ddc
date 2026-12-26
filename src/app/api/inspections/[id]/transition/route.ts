@@ -38,6 +38,16 @@ export async function POST(
     return NextResponse.json({ error: 'Inspección no encontrada' }, { status: 404 });
   }
 
+  if (parsed.data.next_status === 'certified') {
+    return NextResponse.json(
+      {
+        error:
+          'Para certificar este muestreo debes emitir su certificado oficial SHA-256 desde el módulo de Certificados.',
+      },
+      { status: 409 }
+    );
+  }
+
   const check = canTransitionSampleStatus(
     current.status as SampleStatus,
     parsed.data.next_status,

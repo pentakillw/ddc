@@ -236,6 +236,7 @@ export function AccountSupportWidget({
         schedule?: SupportScheduleStatus;
       };
 
+      const effectiveSchedule = json.schedule ?? schedule;
       if (json.schedule) setSchedule(json.schedule);
 
       if (!res.ok || !json.ok || !json.ticket) {
@@ -252,8 +253,8 @@ export function AccountSupportWidget({
       setAttachmentName(null);
       setContextConfirmed(false);
       setFeedbackSuccess(
-        schedule && !schedule.isOpen
-          ? `Incidencia registrada fuera de horario con prioridad ${PRIORITY_LABELS[priority]}. Próxima apertura: ${schedule.nextOpeningText}.`
+        effectiveSchedule && !effectiveSchedule.isOpen
+          ? `Incidencia registrada fuera de horario con prioridad ${PRIORITY_LABELS[priority]}. Próxima apertura: ${effectiveSchedule.nextOpeningText}.`
           : 'Ticket registrado correctamente en tu organización.'
       );
       setActiveTab('tickets');
@@ -402,7 +403,11 @@ export function AccountSupportWidget({
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'new'}
-                onClick={() => setActiveTab('new')}
+                onClick={() => {
+                  setActiveTab('new');
+                  setFeedbackError(null);
+                  setFeedbackSuccess(null);
+                }}
                 className={`ddc-dark-focus flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   activeTab === 'new'
                     ? 'bg-orange-600 text-white'
@@ -416,7 +421,11 @@ export function AccountSupportWidget({
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'tickets'}
-                onClick={() => setActiveTab('tickets')}
+                onClick={() => {
+                  setActiveTab('tickets');
+                  setFeedbackError(null);
+                  setFeedbackSuccess(null);
+                }}
                 className={`ddc-dark-focus flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   activeTab === 'tickets'
                     ? 'bg-orange-600 text-white'
@@ -758,7 +767,11 @@ export function AccountSupportWidget({
                     </p>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('new')}
+                      onClick={() => {
+                  setActiveTab('new');
+                  setFeedbackError(null);
+                  setFeedbackSuccess(null);
+                }}
                       className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-orange-600 px-4 text-xs font-semibold text-white hover:bg-orange-700"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />

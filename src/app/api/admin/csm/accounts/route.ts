@@ -224,13 +224,26 @@ export async function PUT(request: Request) {
   const { admin, adminClient } = auth;
   const d = parsed.data;
 
+  // Preserve existing csm_owner_email & manual_health_override when omitted from payload
+  const { data: existingCsm } = await adminClient
+    .from('csm_accounts')
+    .select('csm_owner_email, manual_health_override')
+    .eq('tenant_id', d.tenantId)
+    .maybeSingle();
+
   const { error: csmErr } = await adminClient.from('csm_accounts').upsert(
     {
       tenant_id: d.tenantId,
-      csm_owner_email: d.csmOwnerEmail || admin.email,
+      csm_owner_email:
+        d.csmOwnerEmail !== undefined
+          ? d.csmOwnerEmail || admin.email
+          : (existingCsm?.csm_owner_email ?? admin.email),
       lifecycle_stage: d.lifecycleStage,
       nps_score: d.npsScore ?? null,
-      manual_health_override: d.manualHealthOverride ?? null,
+      manual_health_override:
+        d.manualHealthOverride !== undefined
+          ? d.manualHealthOverride
+          : (existingCsm?.manual_health_override ?? null),
       kickoff_completed: d.kickoffCompleted,
       training_completed: d.trainingCompleted,
       next_qbr_at: d.nextQbrAt || null,
@@ -256,7 +269,7 @@ export async function PUT(request: Request) {
     d.fiscalCp !== undefined ||
     d.fiscalUsoCfdi !== undefined
   ) {
-    await adminClient
+    const { error: fiscalErr } = await adminClient
       .from('organizations')
       .update({
         fiscal_rfc: d.fiscalRfc?.toUpperCase() || null,
@@ -266,6 +279,13 @@ export async function PUT(request: Request) {
         fiscal_uso_cfdi: d.fiscalUsoCfdi || 'G03',
       })
       .eq('id', d.tenantId);
+
+    if (fiscalErr) {
+      return NextResponse.json(
+        { error: fiscalErr.message || 'No se pudieron guardar los datos fiscales CFDI 4.0.' },
+        { status: 400 }
+      );
+    }
   }
 
   await recordPlatformAuditLog({

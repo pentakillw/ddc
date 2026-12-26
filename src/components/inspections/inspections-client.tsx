@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ClipboardCheck,
@@ -38,6 +38,7 @@ interface InspectionsClientProps {
   fronts: ProjectFrontRecord[];
   initialOpenCreate?: boolean;
   initialSelectedId?: string;
+  initialFrontId?: string;
 }
 
 const SAMPLE_TYPE_LABELS: Record<SampleType, string> = {
@@ -52,9 +53,14 @@ export function InspectionsClient({
   fronts,
   initialOpenCreate = false,
   initialSelectedId,
+  initialFrontId,
 }: InspectionsClientProps) {
   const router = useRouter();
   const [samples, setSamples] = useState<SampleRecord[]>(initialSamples);
+
+  useEffect(() => {
+    setSamples(initialSamples);
+  }, [initialSamples]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -80,6 +86,7 @@ export function InspectionsClient({
 
   const filteredSamples = useMemo(() => {
     return samples.filter((s) => {
+      if (initialFrontId && s.front_id !== initialFrontId) return false;
       if (statusFilter !== 'all' && s.status !== statusFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -92,7 +99,7 @@ export function InspectionsClient({
       }
       return true;
     });
-  }, [samples, statusFilter, search]);
+  }, [samples, initialFrontId, statusFilter, search]);
 
   const selectedSample = useMemo(
     () => samples.find((s) => s.id === selectedId) ?? filteredSamples[0] ?? null,
@@ -132,9 +139,16 @@ export function InspectionsClient({
       if (!res.ok) {
         setFeedback({ type: 'error', message: json.error || 'No se pudo registrar la inspección.' });
       } else {
-        setFeedback({ type: 'success', message: `Inspección ${json.data.folio} registrada correctamente.` });
-        setSamples((prev) => [json.data, ...prev]);
-        setSelectedId(json.data.id);
+        const matchedProject = projects.find((p) => p.id === projectId);
+        const matchedFront = fronts.find((f) => f.id === frontId);
+        const enrichedSample: SampleRecord = {
+          ...json.data,
+          project_name: json.data.project_name ?? matchedProject?.name,
+          front_name: json.data.front_name ?? matchedFront?.name ?? null,
+        };
+        setFeedback({ type: 'success', message: `Inspección ${enrichedSample.folio} registrada correctamente.` });
+        setSamples((prev) => [enrichedSample, ...prev]);
+        setSelectedId(enrichedSample.id);
         setShowForm(false);
         setElementName('');
         setLocationDetail('');
@@ -240,7 +254,10 @@ export function InspectionsClient({
                 id="insp-project"
                 required
                 value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
+                onChange={(e) => {
+                  setProjectId(e.target.value);
+                  setFrontId('');
+                }}
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
               >
                 <option value="">Selecciona una obra</option>

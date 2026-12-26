@@ -144,7 +144,12 @@ export function PublicFooter() {
               </li>
               <li className="flex items-start gap-2">
                 <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#ea580c]" aria-hidden="true" />
-                <span>{site.contactPhone}</span>
+                <a
+                  href={`tel:${site.contactPhone.replace(/[^+\d]/g, '')}`}
+                  className="ddc-dark-focus text-zinc-300 transition-colors hover:text-white"
+                >
+                  {site.contactPhone}
+                </a>
               </li>
               <li className="flex items-start gap-2">
                 <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#ea580c]" aria-hidden="true" />

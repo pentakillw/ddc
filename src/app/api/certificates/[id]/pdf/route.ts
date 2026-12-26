@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireTenantUser } from '@/lib/supabase/api-auth';
 import { getAppUrl } from '@/lib/supabase/config';
 import { generateCertificatePdfBytes } from '@/lib/domain/crypto-cert';
 import { SAMPLE_VERDICT_LABELS } from '@/lib/domain/qc-calculations';
@@ -8,13 +8,9 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    return NextResponse.json(
-      { error: 'Supabase no está configurado para generar PDFs desde base de datos.' },
-      { status: 503 }
-    );
-  }
+  const auth = await requireTenantUser();
+  if ('error' in auth) return auth.error;
+  const { supabase } = auth;
 
   const { id } = await context.params;
   const { data: cert, error } = await supabase
@@ -27,9 +23,20 @@ export async function GET(
     return NextResponse.json({ error: 'Certificado no encontrado' }, { status: 404 });
   }
 
-  const org = cert.organizations as { name?: string } | null;
-  const proj = cert.projects as { name?: string; location?: string } | null;
-  const sample = cert.samples as { folio?: string; type?: string; project_fronts?: { name?: string } | null } | null;
+  const orgRaw = cert.organizations as { name?: string } | Array<{ name?: string }> | null;
+  const org = Array.isArray(orgRaw) ? orgRaw[0] : orgRaw;
+  const projRaw = cert.projects as { name?: string; location?: string } | Array<{ name?: string; location?: string }> | null;
+  const proj = Array.isArray(projRaw) ? projRaw[0] : projRaw;
+  const sampleRaw = cert.samples as
+    | { folio?: string; type?: string; project_fronts?: { name?: string } | Array<{ name?: string }> | null }
+    | Array<{ folio?: string; type?: string; project_fronts?: { name?: string } | Array<{ name?: string }> | null }>
+    | null;
+  const sample = Array.isArray(sampleRaw) ? sampleRaw[0] : sampleRaw;
+  const frontObj = sample?.project_fronts
+    ? Array.isArray(sample.project_fronts)
+      ? sample.project_fronts[0]
+      : sample.project_fronts
+    : null;
 
   const payload = (cert.canonical_payload ?? {}) as { results?: Array<Record<string, unknown>> };
   const resultsSummary = (payload.results ?? []).map((r) => {
@@ -54,7 +61,7 @@ export async function GET(
     organizationName: org?.name ?? 'DDC',
     projectName: proj?.name ?? 'Obra',
     projectLocation: proj?.location ?? 'Sin ubicación',
-    frontName: sample?.project_fronts?.name ?? null,
+    frontName: frontObj?.name ?? null,
     sampleFolio: sample?.folio ?? '-',
     sampleType: sample?.type ?? 'general',
     verdictLabel: SAMPLE_VERDICT_LABELS[cert.verdict] ?? cert.verdict,

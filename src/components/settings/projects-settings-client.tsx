@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Building2, MapPin, Users, Plus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -25,6 +25,14 @@ export function ProjectsSettingsClient({
   const router = useRouter();
   const [projects, setProjects] = useState(initialProjects);
   const [fronts, setFronts] = useState(initialFronts);
+
+  useEffect(() => {
+    setProjects(initialProjects);
+  }, [initialProjects]);
+
+  useEffect(() => {
+    setFronts(initialFronts);
+  }, [initialFronts]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
@@ -339,16 +347,40 @@ export function ProjectsSettingsClient({
             />
           ) : (
             <div className="space-y-2.5">
-              {projects.map((p) => (
-                <div key={p.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
-                  <p className="text-sm font-bold text-slate-900">
-                    <span className="font-mono text-orange-600">{p.code}</span> · {p.name}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Cliente: {p.client_name} · {p.location} · f&apos;c {p.target_fc_kg_cm2} kg/cm² · GC ≥{p.min_compaction_pct}%
-                  </p>
-                </div>
-              ))}
+              {projects.map((p) => {
+                const projectFronts = fronts.filter((f) => f.project_id === p.id);
+                return (
+                  <div key={p.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">
+                        <span className="font-mono text-orange-600">{p.code}</span> · {p.name}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        Cliente: {p.client_name} · {p.location} · f&apos;c {p.target_fc_kg_cm2} kg/cm² · GC ≥{p.min_compaction_pct}%
+                      </p>
+                    </div>
+                    {projectFronts.length > 0 && (
+                      <div className="border-t border-slate-200 pt-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Frentes de Obra ({projectFronts.length})
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {projectFronts.map((f) => (
+                            <span
+                              key={f.id}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-700"
+                            >
+                              <span className="font-mono font-semibold text-orange-700">{f.code}</span>
+                              <span>{f.name}</span>
+                              {f.sector ? <span className="text-slate-400">({f.sector})</span> : null}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
@@ -377,7 +409,13 @@ export function ProjectsSettingsClient({
                     <p className="text-sm font-bold text-slate-900">{user.full_name}</p>
                     <p className="text-xs text-slate-600">{ROLE_LABELS[user.role]}</p>
                   </div>
-                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      user.is_active
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
                     {user.is_active ? 'Activo' : 'Inactivo'}
                   </span>
                 </div>

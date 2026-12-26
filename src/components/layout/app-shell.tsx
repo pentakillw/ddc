@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   ClipboardCheck,
@@ -98,8 +98,18 @@ export function AppShell({
   banners = [],
 }: AppShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [selectedFrontId, setSelectedFrontId] = useState<string>('');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMoreOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMobileMoreOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMoreOpen]);
 
   const isActive = (href: string) => {
     if (href === '/dashboard') {
@@ -256,7 +266,13 @@ export function AppShell({
             <select
               id="mobile-front-select"
               value={selectedFrontId}
-              onChange={(e) => setSelectedFrontId(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedFrontId(next);
+                if (next) {
+                  router.push(`/inspections?front=${encodeURIComponent(next)}`);
+                }
+              }}
               className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm font-medium text-zinc-100 focus:border-orange-500 focus:outline-none"
             >
               <option value="">
@@ -430,6 +446,9 @@ export function AppShell({
           role="dialog"
           aria-modal="true"
           aria-label="Más módulos de DDC"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMoreOpen(false);
+          }}
         >
           <div className="w-full rounded-t-2xl bg-[#18181b] p-5 text-white border-t border-zinc-700">
             <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
@@ -478,6 +497,30 @@ export function AppShell({
                 <KeyRound className="h-5 w-5 text-amber-400" aria-hidden="true" />
                 <span>Roles y Permisos (RBAC)</span>
               </Link>
+              <div className="pt-2 mt-2 border-t border-zinc-800">
+                {profile || authenticated ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/auth/logout', { method: 'POST' });
+                      window.location.href = '/login';
+                    }}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 text-sm font-semibold text-zinc-100 hover:bg-zinc-800"
+                  >
+                    <LogOut className="h-4 w-4 text-red-400" aria-hidden="true" />
+                    <span>Cerrar sesión</span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/login"
+                    onClick={() => setMobileMoreOpen(false)}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-orange-600 px-4 text-sm font-semibold text-white hover:bg-orange-700"
+                  >
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
+                    <span>Iniciar sesión</span>
+                  </Link>
+                )}
+              </div>
             </div>
           </div>
         </div>
