@@ -10,6 +10,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { EditorialReveal, ParallaxMedia } from '@/components/public/motion-primitives';
+import { ParametricWorkflowStrip } from '@/components/public/parametric-standards-showcase';
 
 export const metadata: Metadata = {
   title: 'Ensayos de Concreto y Terracerías | DDC — Delegación de la Construcción',
@@ -228,6 +229,8 @@ export default function EnsayosPage() {
               </p>
             </div>
           </div>
+
+          <ParametricWorkflowStrip />
 
           <div className="mt-6 rounded-xl border border-amber-500/25 bg-[#0f1115] px-5 py-4 text-xs leading-relaxed text-zinc-300">
             <strong className="text-amber-300">Aviso normativo:</strong> DDC ejecuta cálculos

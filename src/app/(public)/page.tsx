@@ -19,6 +19,7 @@ import {
   ParallaxMedia,
 } from '@/components/public/motion-primitives';
 import { SupportHighlightSection } from '@/components/public/support-highlight-section';
+import { ParametricLandingSection } from '@/components/public/parametric-standards-showcase';
 import { evaluateSupportSchedule } from '@/lib/support-schedule';
 
 export const metadata: Metadata = {
@@ -173,6 +174,9 @@ export default function PublicHomePage() {
           </div>
         </div>
       </section>
+
+      {/* PARAMETRIC STANDARDS ENGINE (MX / US) HIGHLIGHT */}
+      <ParametricLandingSection />
 
       {/* REAL SYSTEM DEPTH SHOWCASE */}
       <section className="relative overflow-hidden border-b border-white/10 bg-[#0b0d11] py-20 sm:py-28">

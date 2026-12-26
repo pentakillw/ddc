@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { EditorialReveal } from '@/components/public/motion-primitives';
+import { ParametricWorkflowStrip } from '@/components/public/parametric-standards-showcase';
 
 export const metadata: Metadata = {
   title: 'Plataforma Operativa | DDC — Delegación de la Construcción',
@@ -265,6 +266,8 @@ export default function PlataformaPage() {
               </p>
             </div>
           </div>
+
+          <ParametricWorkflowStrip />
 
           <div className="mt-6 rounded-xl border border-amber-500/25 bg-[#0f1115] px-5 py-4 text-xs leading-relaxed text-zinc-300">
             <strong className="text-amber-300">Aviso de responsabilidad normativa:</strong> DDC

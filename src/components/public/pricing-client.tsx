@@ -48,6 +48,10 @@ const COMPARISON_ROWS: Array<{
     getValue: () => 'Incluidos',
   },
   {
+    label: 'Configuración paramétrica de normas (MX / US) y conversión de unidades',
+    getValue: () => 'Incluida',
+  },
+  {
     label: 'Aislamiento multi-tenant (RLS)',
     getValue: () => 'Incluido',
   },
