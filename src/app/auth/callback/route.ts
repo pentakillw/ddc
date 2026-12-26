@@ -57,5 +57,15 @@ export async function GET(request: Request) {
     }
   }
 
+  if (nextPath === '/reset-password') {
+    return NextResponse.redirect(new URL('/reset-password', url.origin));
+  }
+
+  // Email confirmation flow: sign out temporary callback session so the user signs in explicitly on /login
+  if (code) {
+    await supabase.auth.signOut();
+    return NextResponse.redirect(new URL('/login?confirmed=1', url.origin));
+  }
+
   return NextResponse.redirect(new URL(nextPath, url.origin));
 }

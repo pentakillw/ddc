@@ -28,7 +28,6 @@ export function RegisterForm() {
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [successMessage, setSuccessMessage] = useState('');
-  const [deliveryDetail, setDeliveryDetail] = useState('');
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,9 +76,8 @@ export function RegisterForm() {
 
       setSuccessMessage(
         payload.message ||
-          'Cuenta creada correctamente. Revisa tu correo para confirmar tu cuenta.'
+          'Te enviamos un correo de confirmación para activar tu cuenta.'
       );
-      setDeliveryDetail(payload.emailDelivery?.detail || '');
     } catch {
       setErrorMessage('Error de red al intentar registrar la cuenta. Intenta de nuevo.');
     } finally {
@@ -95,18 +93,35 @@ export function RegisterForm() {
       >
         <div className="flex items-start gap-3">
           <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-400" aria-hidden="true" />
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <h2 className="font-display text-lg font-bold text-white">
-              Registro completado · Confirmación pendiente
+              ¡Registro completado! Confirma tu correo para continuar
             </h2>
             <p className="text-sm text-emerald-100">{successMessage}</p>
-            {deliveryDetail ? (
-              <p className="text-xs text-zinc-300">{deliveryDetail}</p>
-            ) : null}
-            <p className="text-xs text-zinc-300">
+            <div className="rounded-xl border border-white/10 bg-[#0f1115]/75 p-3.5 text-xs leading-relaxed text-zinc-200 space-y-1.5">
+              <p className="font-semibold text-amber-300">Sigue estos pasos:</p>
+              <ol className="list-decimal list-inside space-y-1">
+                <li>
+                  Revisa tu <strong>bandeja de entrada</strong> o tu carpeta de{' '}
+                  <strong>Spam / Correo no deseado</strong>.
+                </li>
+                <li>
+                  Busca el correo con el asunto{' '}
+                  <strong className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">
+                    Confirm your email address
+                  </strong>
+                  .
+                </li>
+                <li>
+                  Abre el correo y haz clic en el enlace de confirmación. Te enviaremos
+                  automáticamente a <strong>Iniciar sesión</strong> para entrar a tu cuenta DDC.
+                </li>
+              </ol>
+            </div>
+            <p className="text-xs text-zinc-400">
               Consentimientos registrados: Políticas de Uso{' '}
-              <strong className="text-white">v{TERMS_VERSION}</strong> y Aviso de Privacidad{' '}
-              <strong className="text-white">v{PRIVACY_VERSION}</strong>.
+              <strong className="text-zinc-200">v{TERMS_VERSION}</strong> y Aviso de Privacidad{' '}
+              <strong className="text-zinc-200">v{PRIVACY_VERSION}</strong>.
             </p>
           </div>
         </div>

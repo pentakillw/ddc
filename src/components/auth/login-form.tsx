@@ -63,10 +63,18 @@ export function LoginForm({ initialError, confirmed, nextPath = '/dashboard' }: 
       {confirmed ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-sm text-emerald-200"
+          className="flex items-start gap-3 rounded-xl border border-emerald-500/45 bg-emerald-500/15 p-4 text-sm text-emerald-100"
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-          <span>Correo confirmado correctamente. Ya puedes iniciar sesión en tu cuenta DDC.</span>
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold text-white">
+              ¡Tu correo fue confirmado con éxito!
+            </p>
+            <p className="text-xs leading-relaxed text-emerald-100/90">
+              Tu cuenta DDC ya está verificada. Inicia sesión ahora con tu correo y contraseña
+              para comenzar tus 7 días de prueba gratuita.
+            </p>
+          </div>
         </div>
       ) : null}
 

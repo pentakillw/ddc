@@ -251,7 +251,7 @@ export async function POST(request: Request) {
     const userId = linkData.user.id;
     const hashedToken = linkData.properties?.hashed_token;
     const confirmationUrl = hashedToken
-      ? `${appUrl}/auth/confirm?token_hash=${encodeURIComponent(hashedToken)}&type=signup&next=/dashboard`
+      ? `${appUrl}/auth/confirm?token_hash=${encodeURIComponent(hashedToken)}&type=signup&next=/login`
       : linkData.properties?.action_link || `${appUrl}/login`;
 
     await bootstrapTenantForUser(userId);
@@ -296,7 +296,7 @@ export async function POST(request: Request) {
     email: data.email,
     password: data.password,
     options: {
-      emailRedirectTo: `${appUrl}/auth/callback`,
+      emailRedirectTo: `${appUrl}/auth/callback?next=/login`,
       data: userMetadata,
     },
   });
@@ -342,19 +342,14 @@ export async function POST(request: Request) {
     {
       ok: true,
       requiresEmailConfirmation: !signUpData.session,
-      emailDelivery: {
-        sent: true,
-        provider: 'supabase_default',
-        detail: 'Correo de confirmación enviado por Supabase Auth.',
-      },
       consent: {
         termsVersion: TERMS_VERSION,
         privacyVersion: PRIVACY_VERSION,
         acceptedAt,
       },
       message: signUpData.session
-        ? 'Cuenta creada y sesión iniciada correctamente.'
-        : 'Cuenta creada. Revisa tu bandeja de entrada (y spam) para confirmar tu correo electrónico antes de iniciar sesión.',
+        ? 'Cuenta creada correctamente. Ya puedes iniciar sesión en DDC.'
+        : 'Te enviamos un correo de confirmación para activar tu cuenta.',
     },
     { status: 201 }
   );
