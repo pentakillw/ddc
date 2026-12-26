@@ -1,17 +1,17 @@
 # Source docs, raw high-res logos, and raw photos (optimized assets live in public/images)
-Docs
-.agents
+/Docs/
+/.agents/
 
-# Local test artifacts & reports
-tests
-test-results
-playwright-report
-.playwright-cli
+# Local test artifacts & reports (anchored to repo root so src/app/(workspace)/tests and src/app/api/tests are NOT ignored)
+/tests/
+/test-results/
+/playwright-report/
+/.playwright-cli/
 
 # Local secrets & build caches
 .env
 .env*.local
-.next
-node_modules
+/.next/
+/node_modules/
 *.tsbuildinfo
 *.log
